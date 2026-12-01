@@ -33,7 +33,7 @@ jobs:
             echo "::error::the enum fixture compiled"; exit 1
           fi
           echo "$out"
-          echo "$out" | grep -q "TS1294"
+          echo "$out" | grep -c "TS1294" >/dev/null
       - name: Expected failure, an install script not in allowBuilds is refused
         run: |
           probe=$(mktemp -d)
@@ -46,7 +46,7 @@ jobs:
             echo "::error::an unlisted install script was allowed"; exit 1
           fi
           echo "$out"
-          echo "$out" | grep -q "ERR_PNPM_IGNORED_BUILDS"
+          echo "$out" | grep -c "ERR_PNPM_IGNORED_BUILDS" >/dev/null
       - name: The retired permissions contract name appears nowhere
         run: |
           if grep -rIn --exclude-dir=node_modules --exclude-dir=.git --exclude=ci.yml "@setpiece/permissions-contract" .; then
@@ -70,4 +70,4 @@ jobs:
             echo "::error::install succeeded on Node 25"; exit 1
           fi
           echo "$out"
-          echo "$out" | grep -q "ERR_PNPM_UNSUPPORTED_ENGINE"
+          echo "$out" | grep -c "ERR_PNPM_UNSUPPORTED_ENGINE" >/dev/null
