@@ -34,6 +34,9 @@ jobs:
       # The chassis packages the scratch workspace installs. 0.1.6 carries chassis-events: the outbox writer and startEvents (plans 04-10, 04-20, 04-21).
       CHASSIS_VERSION: 0.1.6
       NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The ref the schema revision gate compares against. The scratch workspace commits its contract once (below), so HEAD is the base here;
+      # a real service's CI sets the branch the change merges into (for example origin/main).
+      SCHEMAS_BASE_REF: HEAD
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,8 +60,13 @@ jobs:
           find . -type f | sort > "$RUNNER_TEMP/actual.txt"
           cat > "$RUNNER_TEMP/expected.txt" <<'LIST'
           ./.copier-answers.probe.yml
+          ./contracts/probe/asyncapi.yaml
           ./contracts/probe/declarations.json
           ./contracts/probe/package.json
+          ./contracts/probe/schemas/probe.audit.discard.v1/1.json
+          ./contracts/probe/schemas/probe.example.changed.v1/1.json
+          ./contracts/probe/schemas/probe.example.created.v1/1.json
+          ./contracts/probe/schemas/probe.example.deleted.v1/1.json
           ./services/probe/Dockerfile
           ./services/probe/config/config.yaml
           ./services/probe/eslint.config.js
@@ -77,6 +85,7 @@ jobs:
           ./services/probe/test/events.test.ts
           ./services/probe/test/example.test.ts
           ./services/probe/test/migrations.test.ts
+          ./services/probe/test/schemas.test.ts
           ./services/probe/tsconfig.json
           LIST
           diff "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
@@ -102,6 +111,14 @@ jobs:
           NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" pnpm install
           rm -f "$RUNNER_TEMP/npmrc"
 
+      - name: Commit the copy's contract, so the schema revision gate has a base
+        run: |
+          set -euo pipefail
+          cd "$WS"
+          git init -q
+          git add contracts
+          git -c user.name=template-check -c user.email=template-check@example.invalid commit -q -m "the copy's contract"
+
       - name: The generated service's own checks pass, database tests included
         run: |
           set -euo pipefail
@@ -118,7 +135,11 @@ jobs:
                       "tenancy: another tenant's row is 404" 'etag: read sends ETag' 'etag: If-Match 428 and 412' \
                       'routes: create and change declare idempotency' \
                       'POST publishes created at version 1' 'PATCH publishes changed at version 2' 'DELETE publishes deleted at the next version' \
-                      'a failed request writes no outbox row'; do
+                      'a failed request writes no outbox row' \
+                      'schema revisions unchanged (EVT-04)' \
+                      'events: chassis tables match the design' 'events: app role cannot rewrite the outbox' \
+                      'events: undeclared type refused at write' 'events: envelope from the caller' \
+                      'events: change without event fails commit'; do
             grep -F "$name" "$RUNNER_TEMP/test.log" | grep -qF '✓' || { echo "::error::check not passing: $name"; exit 1; }
           done
 
@@ -132,8 +153,19 @@ jobs:
           # The route list reaches the OpenAPI export too.
           pnpm exec chassis openapi export --routes src/routes/index.ts --out "$RUNNER_TEMP/contracts"
           grep -q '/v1/examples/{id}' "$RUNNER_TEMP/contracts/probe/openapi.yaml"
-          # The export also writes each event type's schema revision (committed by plan 04-35).
-          for type in created changed deleted; do test -f "$RUNNER_TEMP/contracts/probe/schemas/probe.example.$type.v1/1.json"; done
+          # The export also writes each event type's schema revision and asyncapi.yaml. Exported in place over the committed copy,
+          # anything changed, missing or new under contracts/ shows in `git status --porcelain` (untracked files too, which
+          # `git diff` would miss). declarations.json is compared above, because it carries the chassis version.
+          pnpm exec chassis declarations export --out ../../contracts
+          git checkout -- ../../contracts/probe/declarations.json
+          status=$(git status --porcelain -- ../../contracts)
+          if [ -n "$status" ]; then
+            echo "::error::the committed contract differs from what the service exports (run chassis declarations export)"
+            echo "$status"
+            exit 1
+          fi
+          for type in created changed deleted; do test -f "../../contracts/probe/schemas/probe.example.$type.v1/1.json"; done
+          test -f ../../contracts/probe/asyncapi.yaml
 
       - name: Build the image with the token as a BuildKit secret
         run: |

@@ -1,0 +1,14 @@
+import { schemaGates } from "@outer-pale/chassis-testing";
+import { describe, expect, it } from "vitest";
+
+// A committed schema revision is a public contract: it must not be edited, and a new revision must not break the old one.
+// Inside a git repository the gate compares against a ref: CI sets SCHEMAS_BASE_REF to the branch the change merges into
+// (for example origin/main); locally HEAD catches an edit to a revision that is already committed.
+const baseRef = process.env["SCHEMAS_BASE_REF"] ?? "HEAD";
+
+describe("schema revision gates (EVT-04)", () => {
+  it("schema revisions unchanged (EVT-04)", () => {
+    const result = schemaGates({ dir: "../../contracts/{{ name }}/schemas", baseRef });
+    expect(result.findings).toEqual([]);
+  });
+});

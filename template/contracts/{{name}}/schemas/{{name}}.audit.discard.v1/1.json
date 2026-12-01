@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "ceId": {
+      "type": "string"
+    },
+    "kafkaOffset": {
+      "type": "integer"
+    },
+    "kafkaPartition": {
+      "type": "integer"
+    },
+    "partitionKey": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "subscriber": {
+      "type": "string"
+    },
+    "topic": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "subscriber",
+    "partitionKey",
+    "topic",
+    "kafkaPartition",
+    "kafkaOffset",
+    "ceId"
+  ],
+  "type": "object"
+}
