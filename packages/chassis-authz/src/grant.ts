@@ -5,6 +5,7 @@ import type { Outbound, ServiceTokens } from "@outer-pale/chassis-core";
 import type { ChangeResult, TxExtension } from "@outer-pale/chassis-db";
 import { NotAResultOfThisTransactionError, envelopeFromContext } from "@outer-pale/chassis-events";
 import type { EventsTrxExtras } from "@outer-pale/chassis-events";
+import { INTERNAL_TOKEN_HEADER } from "@outer-pale/chassis-http";
 
 /**
  * The folder of the wire schemas chassis-authz sends to `permissions` (D-16): `permissions.grant.v1/<rev>.json`, the
@@ -114,7 +115,7 @@ export async function directGrant(deps: DirectGrantDeps, ctx: object, body: Gran
     const res = await deps.outbound.request("permissions", {
       method: "POST",
       path: "/v1/grants",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json" },
+      headers: { [INTERNAL_TOKEN_HEADER]: token, "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ ...body, ...onBehalfOf }),
       remainingMs: waitMs - (now() - started) + MARGIN_MS,
     });

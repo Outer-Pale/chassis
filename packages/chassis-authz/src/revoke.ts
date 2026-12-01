@@ -3,7 +3,7 @@ import { OutboundDeadline } from "@outer-pale/chassis-core";
 import type { Outbound, ServiceTokens } from "@outer-pale/chassis-core";
 import type { Aggregate, Db, TxState } from "@outer-pale/chassis-db";
 import { envelopeFromContext } from "@outer-pale/chassis-events";
-import { IDEMPOTENCY_KEY_PATTERN, ProblemException, ifMatch, problem } from "@outer-pale/chassis-http";
+import { IDEMPOTENCY_KEY_PATTERN, INTERNAL_TOKEN_HEADER, ProblemException, ifMatch, problem } from "@outer-pale/chassis-http";
 import { objectType } from "./grant.js";
 
 /** Where `authz.revoke` records the revokes a request has sent, for the commit-time check. */
@@ -197,7 +197,7 @@ export function createRevoke(deps: RevokeDeps): Revoke {
       const res = await deps.outbound.request("permissions", {
         method: "POST",
         path: "/v1/revokes",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json" },
+        headers: { [INTERNAL_TOKEN_HEADER]: token, "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify({ ...body, ...onBehalfOf }),
         remainingMs: waitMs - (now() - started) + MARGIN_MS,
       });
