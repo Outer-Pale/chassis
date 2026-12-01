@@ -1,0 +1,107 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { authz, OPENFGA_KEY_SECRET, type Authz, type AuthzSettingsType } from "@outer-pale/chassis-authz";
+import { createOutbound, serviceTokens, type ChassisLogger, type Outbound, type OutboundSettingsType } from "@outer-pale/chassis-core";
+
+/** The OpenFGA type of the example aggregate: the service's name in underscore form, then the aggregate (D-20). */
+export const EXAMPLE_TYPE = "{{ name_underscore }}_example";
+
+/** The service's model module, relative to the service directory. The image carries it: `authz()` reads it at start-up. */
+export const MODEL = "src/authz/model.fga";
+
+/** Where the platform mounts this service's client secret, the one it gets service tokens from edge-auth with (D-28). */
+export const CLIENT_SECRET = "client-secret";
+
+const serviceDir = fileURLToPath(new URL("..", import.meta.url));
+
+/**
+ * Every relation the model module defines, with its sensitivity (D-10): a check on a sensitive relation reads at higher
+ * consistency. Start-up stops when this list and src/authz/model.fga differ.
+ */
+export const relations = [
+  { type: EXAMPLE_TYPE, relation: "tenant", sensitive: false },
+  { type: EXAMPLE_TYPE, relation: "owner", sensitive: false },
+  { type: EXAMPLE_TYPE, relation: "viewer", sensitive: false },
+  { type: EXAMPLE_TYPE, relation: "can_read", sensitive: false },
+  { type: EXAMPLE_TYPE, relation: "can_change", sensitive: true },
+  { type: EXAMPLE_TYPE, relation: "can_share", sensitive: true },
+];
+
+/** An outbound client for the registration below: it is never called, so any call is a bug. */
+const noOutbound: Outbound = {
+  request: () => Promise.reject(new Error("the authz registration makes no calls: use access()")),
+  close: async () => {},
+};
+
+/**
+ * The service's authz registration, made at import from the model module alone. `defineService` takes its `declaration`
+ * and `events({...})` its `eventsOptions` (the refusal audit type and the `permissions` command target, D-11, D-13); both
+ * are needed before the configuration is loaded. It never checks anything: requests use {@link access}, which
+ * {@link openAuthz} builds from the loaded settings and secrets with the same relations and model.
+ */
+export const registration = authz({
+  service: "{{ name }}",
+  outbound: noOutbound,
+  settings: { url: "http://registration.invalid", storeId: "registration", modelId: "registration" },
+  key: "registration",
+  relations,
+  model: MODEL,
+  serviceDir,
+});
+
+let current: Authz | undefined;
+
+export interface OpenAuthzOptions {
+  /** The loaded `authz` settings: where OpenFGA is, and the store and model ids from fga-init. */
+  settings: AuthzSettingsType;
+  /** The loaded `outbound` settings: breaker, bulkhead and retries per target (S-1). */
+  outbound?: OutboundSettingsType;
+  /** `uses.permissions.url` and `uses.edge-auth.url`. */
+  permissionsUrl: string;
+  edgeAuthUrl: string;
+  /** The OpenFGA preshared key and the service's client secret (see {@link readAuthzSecrets}). */
+  key: string;
+  clientSecret: string;
+  logger: ChassisLogger;
+}
+
+/**
+ * Builds the authz the routes use: one outbound client with the `openfga`, `permissions` and `edgeAuth` targets (each
+ * behind its own breaker), service tokens from edge-auth, and `authz()`. It makes no call, so the service starts and is
+ * ready with OpenFGA down; checks then fail closed with 503 (R-6, D-12). Pass the result to `openDb({ authz })`.
+ */
+export function openAuthz(opts: OpenAuthzOptions): Authz {
+  const outbound = createOutbound({
+    targets: { openfga: { url: opts.settings.url }, permissions: { url: opts.permissionsUrl }, edgeAuth: { url: opts.edgeAuthUrl } },
+    ...(opts.outbound === undefined ? {} : { settings: opts.outbound }),
+    report: (r) => opts.logger.warn({ event: r.event, target: r.target }, `breaker open for ${r.target}`),
+  });
+  const tokens = serviceTokens({ outbound, service: "{{ name }}", secret: opts.clientSecret });
+  current = authz({
+    service: "{{ name }}",
+    outbound,
+    settings: opts.settings,
+    key: opts.key,
+    relations,
+    model: MODEL,
+    serviceDir,
+    tokens,
+    logger: opts.logger,
+  });
+  return current;
+}
+
+/** The authz the routes use. Routes are declared before it exists, so they look it up when a request arrives. */
+export function access(): Authz {
+  if (current === undefined) throw new Error("authz is not open: call openAuthz() before serving requests");
+  return current;
+}
+
+/** Reads the OpenFGA key and the client secret the platform mounts for this service. */
+export function readAuthzSecrets(secretsRoot = "/run/secrets/chassis"): { key: string; clientSecret: string } {
+  return {
+    key: readFileSync(join(secretsRoot, OPENFGA_KEY_SECRET), "utf8"),
+    clientSecret: readFileSync(join(secretsRoot, CLIENT_SECRET), "utf8"),
+  };
+}

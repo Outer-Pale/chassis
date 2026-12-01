@@ -1,0 +1,13 @@
+module {{ name_underscore }}
+
+# The service's OpenFGA module (D-29). Every type starts with the service's name in underscore form (D-20). The base
+# module (tenant, user) comes from the platform's fga/base.fga; the generator composes the two into one model.
+# Every relation defined here is declared, with its sensitivity, in src/authz.ts: start-up stops when they differ.
+type {{ name_underscore }}_example
+  relations
+    define tenant: [tenant]
+    define owner: [user]
+    define viewer: [user]
+    define can_read: owner or viewer
+    define can_change: owner
+    define can_share: owner

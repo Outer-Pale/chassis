@@ -30,6 +30,22 @@ channels:
             - kafkaOffset
             - ceId
           type: object
+      {{ name }}.audit.refusal.v1:
+        name: {{ name }}.audit.refusal.v1
+        payload:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          properties:
+            action:
+              type: string
+            object:
+              type: string
+            reason:
+              type: string
+          required:
+            - action
+            - object
+            - reason
+          type: object
   ev.{{ name }}.example:
     address: ev.{{ name }}.example
     messages:

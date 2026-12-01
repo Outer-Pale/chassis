@@ -15,6 +15,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DB } from "../src/db-types.ts";
 import { openDb } from "../src/db.ts";
+import { startAuthzRig, type AuthzRig } from "./authz-rig.ts";
 import { routes } from "../src/routes/index.ts";
 
 const TENANT = "22222222-2222-4222-8222-222222222222";
@@ -27,6 +28,7 @@ describe("events", () => {
   let jwks: TestJwks;
   let pg: TestPostgres;
   let db: Db<DB>;
+  let rig: AuthzRig;
   let app: Awaited<ReturnType<typeof http>>;
   let keys = 0;
 
@@ -35,7 +37,8 @@ describe("events", () => {
     ...extra,
   });
   const outbox = () => readOutbox(pg, "{{ name }}");
-  const outboxOf = async (id: string) => (await outbox()).filter((r) => r.aggregateid === id);
+  // The example's events only: its create also writes the owner grant, a command keyed by the same id (see authz.test.ts).
+  const outboxOf = async (id: string) => (await outbox()).filter((r) => r.aggregateid === id && r.kind === "event");
   const create = async (name: string) => {
     keys += 1;
     const res = await app.inject({ method: "POST", url: "/v1/examples", headers: await headers({ "idempotency-key": `events-key-${keys}-0123456789` }), payload: { name } });
@@ -49,7 +52,8 @@ describe("events", () => {
     pg = await startTestPostgres({ services: ["{{ name }}"] });
     const settings = { host: pg.host, port: pg.port, poolMax: 5, connectTimeoutMs: 5000, idleInTransactionTimeoutMs: 20000, defaultStatementTimeoutMs: 10000 };
     await migrate({ service: "{{ name }}", settings, password: pg.password, serviceDir });
-    db = openDb({ service: "{{ name }}", settings, password: pg.password });
+    rig = await startAuthzRig();
+    db = openDb({ service: "{{ name }}", settings, password: pg.password, authz: rig.authz });
     app = await http({
       routes,
       logger: createChassisLogger({ service: "{{ name }}", write: () => undefined }),
@@ -61,6 +65,7 @@ describe("events", () => {
   afterAll(async () => {
     await app?.close();
     await db?.destroy();
+    await rig?.stop();
     await jwks?.close();
     await pg?.stop();
   }, 60_000);

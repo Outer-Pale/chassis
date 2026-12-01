@@ -1,0 +1,126 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
+import { createIdempotencyStore, migrate, type Db } from "@outer-pale/chassis-db";
+import { http } from "@outer-pale/chassis-http";
+import { mintInternalToken, readOutbox, startTestJwks, startTestPostgres, TEST_ISSUER, type TestJwks, type TestPostgres } from "@outer-pale/chassis-testing";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EXAMPLE_TYPE } from "../src/authz.ts";
+import type { DB } from "../src/db-types.ts";
+import { openDb } from "../src/db.ts";
+import { routes } from "../src/routes/index.ts";
+import { startAuthzRig, type AuthzRig } from "./authz-rig.ts";
+
+const TENANT = "44444444-4444-4444-8444-444444444444";
+const OWNER = "55555555-5555-4555-8555-555555555555";
+const OTHER = "66666666-6666-4666-8666-666666666666";
+const serviceDir = fileURLToPath(new URL("..", import.meta.url));
+
+// D-13, D-31: the creator of an example owns it and can read it at once; another person of the same tenant gets 403, and the
+// refusal is audited. OpenFGA is a fake that knows only the tuples the stub permissions writes from each grant.
+describe("authz", () => {
+  let jwks: TestJwks;
+  let pg: TestPostgres;
+  let rig: AuthzRig;
+  let db: Db<DB>;
+  let app: Awaited<ReturnType<typeof http>>;
+
+  const as = async (sub: string, extra: Record<string, string> = {}) => ({
+    "x-chassis-internal-token": await mintInternalToken({ aud: "{{ name }}", tenant: TENANT, sub }, { jwks }),
+    ...extra,
+  });
+
+  beforeAll(async () => {
+    jwks = await startTestJwks();
+    pg = await startTestPostgres({ services: ["{{ name }}"] });
+    const settings = { host: pg.host, port: pg.port, poolMax: 5, connectTimeoutMs: 5000, idleInTransactionTimeoutMs: 20000, defaultStatementTimeoutMs: 10000 };
+    await migrate({ service: "{{ name }}", settings, password: pg.password, serviceDir });
+    rig = await startAuthzRig();
+    db = openDb({ service: "{{ name }}", settings, password: pg.password, authz: rig.authz });
+    app = await http({
+      routes,
+      logger: createChassisLogger({ service: "{{ name }}", write: () => undefined }),
+      auth: { audience: "{{ name }}", issuer: TEST_ISSUER, jwksUrl: jwks.url },
+      lifecycle: createLifecycle(),
+      db: createIdempotencyStore(db),
+    });
+  }, 180_000);
+  afterAll(async () => {
+    await app?.close();
+    await db?.destroy();
+    await rig?.stop();
+    await jwks?.close();
+    await pg?.stop();
+  }, 60_000);
+
+  it("authz: owner reads at once and another person gets 403", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/v1/examples",
+      headers: await as(OWNER, { "idempotency-key": "authz-owner-key-0123456789" }),
+      payload: { name: "mine" },
+    });
+    expect(created.statusCode).toBe(201);
+    const { id } = created.json() as { id: string };
+    const object = `${EXAMPLE_TYPE}:${id}`;
+
+    // The grant went both ways: a command on cmd.permissions in the create's transaction, and the direct call after commit.
+    expect(rig.grants).toContainEqual(expect.objectContaining({ object, relation: "owner", user: `user:${OWNER}`, version: 1 }));
+    const commands = (await readOutbox(pg, "{{ name }}")).filter((r) => r.kind === "command" && r.aggregateid === id);
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toMatchObject({ type: "permissions.grant.v1", topic: "cmd.permissions" });
+    expect(commands[0]?.payload).toMatchObject({ object, relation: "owner", user: `user:${OWNER}` });
+
+    const mine = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await as(OWNER) });
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json()).toMatchObject({ id, name: "mine", version: 1 });
+    const list = await app.inject({ method: "GET", url: "/v1/examples", headers: await as(OWNER) });
+    expect((list.json() as { id: string }[]).map((e) => e.id)).toContain(id);
+
+    const refusals = async () =>
+      (await readOutbox(pg, "{{ name }}")).filter((r) => r.type === "{{ name }}.audit.refusal.v1" && r.ce_authid === OTHER);
+    const theirs = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await as(OTHER) });
+    expect(theirs.statusCode).toBe(403);
+    expect(theirs.json()).toMatchObject({ code: "forbidden" });
+    const again = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await as(OTHER) });
+    expect(again.statusCode).toBe(403);
+    // One refusal record per person, action and example per minute (R-12).
+    const audited = await refusals();
+    expect(audited).toHaveLength(1);
+    expect(audited[0]?.payload).toEqual({ action: "can_read", object, reason: "denied" });
+    // The other person's list leaves the example out.
+    const theirList = await app.inject({ method: "GET", url: "/v1/examples", headers: await as(OTHER) });
+    expect(theirList.statusCode).toBe(200);
+    expect((theirList.json() as { id: string }[]).map((e) => e.id)).not.toContain(id);
+  });
+
+  it("authz: declarations export lists calls and the permissions target", () => {
+    const out = mkdtempSync(join(tmpdir(), "{{ name }}-declarations-"));
+    try {
+      const chassis = fileURLToPath(new URL("../node_modules/@outer-pale/chassis-core/bin/chassis.js", import.meta.url));
+      const run = spawnSync(process.execPath, ["--import", "@outer-pale/chassis-core/register", chassis, "declarations", "export", "--out", out], {
+        cwd: serviceDir,
+        encoding: "utf8",
+      });
+      expect(run.status, run.stderr).toBe(0);
+      const declarations = JSON.parse(readFileSync(join(out, "{{ name }}", "declarations.json"), "utf8")) as {
+        calls: string[];
+        uses: string[];
+        authz: { model: string; relations: { type: string; relation: string; sensitive: boolean }[] };
+        events: { commandTargets: string[]; audits: { type: string }[] };
+      };
+      expect(declarations.calls).toEqual(["permissions"]);
+      expect(declarations.events.commandTargets).toContain("permissions");
+      expect(declarations.events.audits.map((a) => a.type)).toContain("{{ name }}.audit.refusal.v1");
+      expect(declarations.authz.model).toBe("src/authz/model.fga");
+      expect(declarations.authz.relations.map((r) => r.relation).sort()).toEqual(["can_change", "can_read", "can_share", "owner", "tenant", "viewer"]);
+      // OpenFGA is reached through the authz.url setting, never as a start-up dependency (R-6).
+      expect(declarations.uses).not.toContain("openfga");
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+});

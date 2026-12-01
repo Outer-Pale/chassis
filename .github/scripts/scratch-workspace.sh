@@ -23,6 +23,7 @@ allowBuilds:
   ssh2: false
   cpu-features: false
 catalog:
+  "@outer-pale/chassis-authz": $CHASSIS_VERSION
   "@outer-pale/chassis-core": $CHASSIS_VERSION
   "@outer-pale/chassis-db": $CHASSIS_VERSION
   "@outer-pale/chassis-events": $CHASSIS_VERSION

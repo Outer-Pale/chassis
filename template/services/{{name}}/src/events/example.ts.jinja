@@ -1,5 +1,6 @@
 import { defineEvent, events } from "@outer-pale/chassis-events";
 import Type from "typebox";
+import { registration } from "../authz.ts";
 
 const State = Type.Object({ id: Type.String(), name: Type.String(), version: Type.Number() });
 const Gone = Type.Object({ id: Type.String(), version: Type.Number() });
@@ -13,10 +14,13 @@ export const exampleDeleted = defineEvent({ type: "{{ name }}.example.deleted.v1
  * The service's events. `ev.extension` goes to `createDb` (src/db.ts) and `ev.declaration` to `defineService` (src/main.ts).
  * The schema base is part of every event's permanent `ce_dataschema` URL, so it is written here from the Copier answer and
  * has no setting or environment variable: changing it is a deliberate edit, not a deployment option.
+ * `registration.eventsOptions` adds what authz() writes: the refusal audit type and the `permissions` command target
+ * (trx.grant's command). A service that adds its own `audits` or `commandTargets` merges them with these.
  */
 export const ev = events({
   service: "{{ name }}",
   schemaBase: "{{ schema_base }}",
   aggregates: ["example"],
   types: [exampleCreated, exampleChanged, exampleDeleted],
+  ...registration.eventsOptions,
 });

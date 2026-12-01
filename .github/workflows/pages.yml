@@ -5,7 +5,7 @@ name: pages
 # from git (never an incremental upload), so the site is exactly the committed revisions. Only a run on main with
 # deploy true publishes; a branch or a pull request builds the site and stops.
 # Callers pin this file by full commit SHA with a version comment (the job signs nothing, so no tag is needed):
-#   uses: Outer-Pale/chassis/.github/workflows/pages.yml@<40 hex> # v0.1.6
+#   uses: Outer-Pale/chassis/.github/workflows/pages.yml@<40 hex> # v0.1.7
 # The calling job must grant `contents: read`, `pages: write` and `id-token: write`, even with deploy false, or the run
 # fails at startup (the same rule as release.yml). The caller must not set its own concurrency group named `pages`.
 # GitHub Pages must be enabled on the caller's repository with source "GitHub Actions" (a step for the repository owner).
