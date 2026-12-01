@@ -8,15 +8,20 @@ trustPolicyExclude:
   - "@outer-pale/*"
 engineStrict: true
 strictDepBuilds: true
-# Packages allowed to run an install script. Empty until one is needed and reviewed.
-allowBuilds: {}
+# Packages allowed to run an install script, each reviewed.
+# protobufjs (via @opentelemetry/sdk-node): its postinstall only prints a version-scheme warning (reviewed 1 Dec 2026).
+allowBuilds:
+  protobufjs: true
 
 catalog:
   "@arethetypeswrong/cli": ^0.18.5
   "@changesets/cli": ^3.1.0
   "@microsoft/api-extractor": ^7.60.2
   "@types/node": ^26.0.0
+  "@opentelemetry/api": ^1.10.0
+  "@opentelemetry/sdk-node": ^0.301.2
   eslint: ^10.16.0
+  pino: ^10.4.0
   publint: ^0.3.25
   typebox: ^1.4.7
   typescript: ^5.9.0
