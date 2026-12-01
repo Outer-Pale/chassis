@@ -36,7 +36,7 @@ export type Caller = Readonly<Pick<InternalTokenClaims, "sub" | "client_id" | "t
 export function chassisErrorHandler(logger: ChassisLogger): (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => FastifyReply;
 
 // @public
-export function checkRoutes(routes: readonly RouteDeclaration[]): string[];
+export function checkRoutes(routes: readonly RouteDeclaration[], service?: string): string[];
 
 // @public
 export function createInternalTokenVerifier(options: VerifierOptions): (token: string) => Promise<InternalTokenClaims>;
