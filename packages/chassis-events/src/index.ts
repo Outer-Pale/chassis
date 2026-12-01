@@ -39,3 +39,5 @@ export type { CommitAudit, ConsumedMessage, Handler, HandlerRegistration, Outsid
 export { redrive, type RedriveFailure, type RedriveOptions, type RedriveResult } from "./consumer/redrive.js";
 export { discard, type Discarded, type DiscardOptions } from "./consumer/discard.js";
 export { loadWiring, type RedriveWiring } from "./consumer/redrive-cli.js";
+export { KAFKA_BROKERS, KAFKA_PASSWORD_FILE, startEvents } from "./runtime.js";
+export type { EventsSettings, EventsSubscription, RunningEvents, StartEventsOptions } from "./runtime.js";

@@ -9,6 +9,7 @@ import type { ChassisLogger } from '@outer-pale/chassis-core';
 import type { Db } from '@outer-pale/chassis-db';
 import type { DeleteResult } from '@outer-pale/chassis-db';
 import type { EventsInput } from '@outer-pale/chassis-core';
+import type { Lifecycle } from '@outer-pale/chassis-core';
 import type { PlatformIndex } from '@outer-pale/chassis-core';
 import type { SessionClient } from '@outer-pale/chassis-db';
 import { Static } from 'typebox';
@@ -239,6 +240,27 @@ export interface EventsOptions {
 }
 
 // @public
+export interface EventsSettings {
+    brokers?: string[];
+    passwordFile?: string;
+    username?: string;
+}
+
+// @public
+export interface EventsSubscription {
+    // (undocumented)
+    handlers: (HandlerRegistration | OutsideHandlerRegistration)[];
+    platformIndex?: PlatformIndex;
+    // (undocumented)
+    retries?: RetryOptions;
+    // (undocumented)
+    retryDelayMs?: number;
+    subscriber: string;
+    // (undocumented)
+    topics: string[];
+}
+
+// @public
 export type EventsTrx<DB = unknown> = Trx<DB> & EventsTrxExtras;
 
 // @public
@@ -292,6 +314,12 @@ export class InvalidEventPayloadError extends Error {
     // (undocumented)
     readonly problems: readonly string[];
 }
+
+// @public
+export const KAFKA_BROKERS: string[];
+
+// @public
+export const KAFKA_PASSWORD_FILE = "/run/secrets/chassis/kafka-password";
 
 // @public
 export function loadWiring(file: string): Promise<RedriveWiring>;
@@ -448,6 +476,30 @@ export interface RetryOptions {
     random?: () => number;
 }
 
+// @public (undocumented)
+export interface RunningEvents {
+    stop(): Promise<void>;
+}
+
+// @public
+export function startEvents(options: StartEventsOptions): RunningEvents;
+
+// @public (undocumented)
+export interface StartEventsOptions {
+    db: Db;
+    // (undocumented)
+    lifecycle: Lifecycle;
+    // Warning: (ae-forgotten-export) The symbol "LoopLogger" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    logger?: LoopLogger;
+    reportLogger?: ChassisLogger;
+    service: string;
+    // (undocumented)
+    settings?: EventsSettings;
+    subscriptions: EventsSubscription[];
+}
+
 // @public
 export function subscribe(options: SubscribeOptions): Subscription;
 
@@ -470,8 +522,6 @@ export interface SubscribeOptions {
     handlers: (HandlerRegistration | OutsideHandlerRegistration)[];
     // (undocumented)
     kafka: SubscribeKafka;
-    // Warning: (ae-forgotten-export) The symbol "LoopLogger" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     logger?: LoopLogger;
     platformIndex?: PlatformIndex;

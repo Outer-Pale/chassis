@@ -4,6 +4,12 @@ export type Drainer = () => Promise<void> | void;
 /** A readiness check: resolves `true` when healthy, or a short reason when not. Rejecting also counts as failing. */
 export type ReadinessCheck = () => Promise<true | string>;
 
+/** Options of a readiness check. */
+export interface ReadinessCheckOptions {
+  /** Reported in `/readyz` when failing, but never makes it answer 503 (R-6, D-28). Default false. */
+  readonly informational?: boolean;
+}
+
 /** The ready and draining state of the process, shared with the health routes. */
 export interface Lifecycle {
   readonly ready: boolean;
@@ -16,9 +22,9 @@ export interface Lifecycle {
   /** The registered drainers, in registration order. */
   drainers(): readonly Drainer[];
   /** Adds a check `/readyz` runs on every call, after the ready and draining state. */
-  addReadinessCheck(name: string, check: ReadinessCheck): void;
+  addReadinessCheck(name: string, check: ReadinessCheck, options?: ReadinessCheckOptions): void;
   /** The registered readiness checks, in registration order. */
-  readinessChecks(): readonly { readonly name: string; readonly check: ReadinessCheck }[];
+  readinessChecks(): readonly { readonly name: string; readonly check: ReadinessCheck; readonly informational: boolean }[];
 }
 
 /** A fresh lifecycle. Services use the shared {@link lifecycle}; tests make their own. */
@@ -26,7 +32,7 @@ export function createLifecycle(): Lifecycle {
   let ready = false;
   let draining = false;
   const fns: Drainer[] = [];
-  const checks: { name: string; check: ReadinessCheck }[] = [];
+  const checks: { name: string; check: ReadinessCheck; informational: boolean }[] = [];
   return {
     get ready() {
       return ready && !draining;
@@ -45,8 +51,8 @@ export function createLifecycle(): Lifecycle {
       fns.push(fn);
     },
     drainers: () => fns,
-    addReadinessCheck(name, check) {
-      checks.push({ name, check });
+    addReadinessCheck(name, check, options) {
+      checks.push({ name, check, informational: options?.informational === true });
     },
     readinessChecks: () => checks,
   };
