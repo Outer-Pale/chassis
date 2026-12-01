@@ -37,6 +37,15 @@ export function checkAnotherTenantRowIs404(ctx: RouteCheckContext, read: {
 export function checkAppRoleNotOwner(admin: ConformanceConnection, appRole: string): Promise<string[]>;
 
 // @public
+export function checkChangeWithoutEventFails(ctx: EventCheckContext, probe: EventProbes["changeWithoutEvent"]): Promise<string[]>;
+
+// @public
+export function checkEnvelopeFromCaller(ctx: EventCheckContext, probe: EventProbes["create"]): Promise<string[]>;
+
+// @public
+export function checkEventTables(conn: ConformanceConnection): Promise<string[]>;
+
+// @public
 export function checkForgetfulQuery(app: ConformanceConnection, table: string, seeded: SeededRows): Promise<string[]>;
 
 // @public
@@ -45,6 +54,9 @@ export function checkIfMatch(ctx: RouteCheckContext, change: {
     url: string;
     payload?: unknown;
 }, seeded: SeededRows): Promise<string[]>;
+
+// @public
+export function checkOutboxPrivileges(conn: ConformanceConnection, appRole: string): Promise<string[]>;
 
 // @public
 export function checkReadSendsEtag(ctx: RouteCheckContext, read: {
@@ -57,6 +69,9 @@ export function checkRouteIdempotency(routes: readonly DeclaredRoute[]): string[
 
 // @public
 export function checkTenantFirstAndRls(admin: ConformanceConnection, options: TenantFirstOptions): Promise<string[]>;
+
+// @public
+export function checkUndeclaredTypeRefused(ctx: EventCheckContext, probe: EventProbes["writeUndeclared"]): Promise<string[]>;
 
 // @public
 export function compareRevisions(old: unknown, next: unknown): string[];
@@ -95,10 +110,17 @@ export interface ConformanceDatabase {
     migrationsDir: string;
 }
 
+// @public
+export interface ConformanceEvents {
+    // (undocumented)
+    probes: EventProbes;
+}
+
 // @public (undocumented)
 export interface ConformanceOptions {
     aggregate?: ConformanceAggregate;
     database?: ConformanceDatabase;
+    events?: ConformanceEvents;
     // (undocumented)
     routes: readonly ConformanceRoute[];
 }
@@ -133,6 +155,43 @@ export interface DeclaredRoute {
 
 // @public
 export const ENFORCED_RULES: readonly string[];
+
+// @public
+export const EVENT_CALLER: EventCaller;
+
+// @public
+export interface EventCaller {
+    // (undocumented)
+    client_id: string;
+    // (undocumented)
+    sub: string;
+    // (undocumented)
+    tenant: string;
+}
+
+// @public
+export interface EventCheckContext extends EventProbeContext {
+    // (undocumented)
+    readOutbox(): Promise<OutboxRecord[]>;
+}
+
+// @public
+export interface EventProbeContext {
+    // (undocumented)
+    caller: EventCaller;
+}
+
+// @public
+export interface EventProbes {
+    changeWithoutEvent(ctx: EventProbeContext): Promise<unknown>;
+    create(ctx: EventProbeContext): Promise<unknown>;
+    writeUndeclared(ctx: EventProbeContext): Promise<unknown>;
+}
+
+// Warning: (ae-forgotten-export) The symbol "ColumnShape" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const EXPECTED_EVENT_TABLES: Readonly<Record<string, readonly ColumnShape[]>>;
 
 // @public
 export interface ExpectedOutbox {
@@ -284,6 +343,9 @@ export interface OutboxRecord {
 export function readOutbox(source: OutboxQueryClient | OutboxAdmin, service: string, options?: {
     afterSeq?: number;
 }): Promise<OutboxRecord[]>;
+
+// @public
+export function readOutboxAs(conn: ConformanceConnection): Promise<OutboxRecord[]>;
 
 // @public
 export interface RouteCheckContext {
