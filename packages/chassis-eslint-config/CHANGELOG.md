@@ -1,5 +1,11 @@
 # @outer-pale/chassis-eslint-config
 
+## 0.1.4
+
+### Patch Changes
+
+- 8ac4d2a: The shared config fails lint on `pg`, `pg-pool` and `postgres` imports, `new Pool(...)` and `sql.raw(...)`, so service code can only query through `db.tx` (E06 DB-3).
+
 ## 0.1.3
 
 No changes in this release.
