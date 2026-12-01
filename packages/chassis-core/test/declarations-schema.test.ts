@@ -56,4 +56,44 @@ describe("declarations schema v1", () => {
   it("rejects an extra key inside database", () => {
     expect(Value.Check(DeclarationsV1, { ...golden(), database: { poolMax: 10, extra: 1 } })).toBe(false);
   });
+
+  describe("events block (D-14, D-20)", () => {
+    const events = () => ({
+      schemaBase: "https://schemas.example.test/sample",
+      aggregates: ["example"],
+      types: [{ type: "sample.example.created.v1", aggregate: "example", kind: "state", major: 1, rev: 1 }],
+      commands: [],
+      audits: [],
+      subscriptions: [{ subscriber: "sample.example", topic: "sample.example", mode: "inTransaction", types: [] }],
+      commandTargets: [],
+      acceptsCommandsFrom: [],
+    });
+    const withEvents = (e: unknown) => ({ ...golden(), events: e });
+
+    it("accepts a full events block and keeps schemaVersion 1", () => {
+      expect(Value.Check(DeclarationsV1, withEvents(events()))).toBe(true);
+    });
+
+    it("refuses a type without kind", () => {
+      const e = events();
+      delete (e.types[0] as Record<string, unknown>)["kind"];
+      expect(Value.Check(DeclarationsV1, withEvents(e))).toBe(false);
+    });
+
+    it("refuses kind: event", () => {
+      const e = events();
+      e.types[0]!.kind = "event";
+      expect(Value.Check(DeclarationsV1, withEvents(e))).toBe(false);
+    });
+
+    it("refuses an aggregate named audit (E7-W-10)", () => {
+      const e = events();
+      e.aggregates = ["audit"];
+      expect(Value.Check(DeclarationsV1, withEvents(e))).toBe(false);
+    });
+
+    it("refuses an unknown key inside events", () => {
+      expect(Value.Check(DeclarationsV1, withEvents({ ...events(), extra: 1 }))).toBe(false);
+    });
+  });
 });

@@ -1,7 +1,9 @@
+import { existsSync } from "node:fs";
 import type { TObject } from "typebox";
 import { describeConfig } from "./config/describe.js";
 import { ConfigError, loadConfig, type LoadConfigOptions, type LoadedConfig } from "./config/load.js";
-import type { DeclarationsV1 } from "./declarations/schema.js";
+import type { DeclarationsV1, EventsDeclaration } from "./declarations/schema.js";
+import { PLATFORM_INDEX_PATH, readPlatformIndex, type PlatformIndex } from "./platform-index.js";
 import { installDrain } from "./lifecycle/drain.js";
 import { lifecycle, type Lifecycle } from "./lifecycle/state.js";
 import { createChassisLogger, type ChassisLogger } from "./log/logger.js";
@@ -26,12 +28,16 @@ export interface DefineServiceOptions<S extends TObject> {
   http: { port?: number; routes: readonly RouteMeta[] };
   /** The service has its own database; `poolMax` is its connection pool size (D-07). Omit for a service without one. */
   database?: { poolMax: number };
+  /** The events this service publishes and receives (D-14). Omit for a service without events. */
+  events?: EventsDeclaration;
 }
 
 export interface StartedService<S extends TObject> {
   config: LoadedConfig<S>;
   logger: ChassisLogger;
   lifecycle: Lifecycle;
+  /** The generated platform index, or undefined when the file is absent. */
+  platformIndex(): PlatformIndex | undefined;
 }
 
 export interface Service<S extends TObject> {
@@ -70,6 +76,11 @@ export class CaptureStop extends Error {
 /** The whole bootstrap of a service is one call to this (REQ-3.1). */
 export function defineService<S extends TObject>(options: DefineServiceOptions<S>): Service<S> {
   const uses = options.uses ?? [];
+  for (const sub of options.events?.subscriptions ?? []) {
+    if (!sub.subscriber.startsWith(`${options.name}.`)) {
+      throw new Error(`subscriber ${sub.subscriber} must start with "${options.name}." (D-20)`);
+    }
+  }
   const env = (): Readonly<Record<string, string | undefined>> => options.config.env ?? process.env;
 
   const load = (): LoadedConfig<S> => {
@@ -117,6 +128,7 @@ export function defineService<S extends TObject>(options: DefineServiceOptions<S
         secrets: [...(options.config.secrets ?? [])],
         calls: [],
         ...(options.database === undefined ? {} : { database: { poolMax: options.database.poolMax } }),
+        ...(options.events === undefined ? {} : { events: structuredClone(options.events) }),
       };
     },
     loadConfig: load,
@@ -139,9 +151,20 @@ export function defineService<S extends TObject>(options: DefineServiceOptions<S
           ...(options.version === undefined ? {} : { version: options.version }),
           secrets,
         });
+        const settings = config.settings as Record<string, unknown>;
+        const configured = (settings["platform"] as { index?: unknown } | undefined)?.index;
+        const indexPath =
+          typeof configured === "string" ? configured : (env()["PLATFORM__INDEX"] ?? PLATFORM_INDEX_PATH);
+        const index = existsSync(indexPath) ? readPlatformIndex({ path: indexPath }) : undefined;
+        const ownCommands = `cmd.${options.name}`;
+        if (index === undefined && (options.events?.subscriptions ?? []).some((s) => s.topic === ownCommands)) {
+          throw new Error(
+            `${options.name} subscribes to ${ownCommands} but ${indexPath} is missing; refusing to start without the declared senders (P-13)`,
+          );
+        }
         installReporter(logger);
         installDrain(logger);
-        return { config, logger, lifecycle };
+        return { config, logger, lifecycle, platformIndex: () => index };
       });
     },
   };

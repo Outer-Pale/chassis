@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import Value from "typebox/value";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
-import { defineService } from "@outer-pale/chassis-core";
+import { DeclarationsV1, defineService } from "@outer-pale/chassis-core";
 
 const main = new URL("./fixtures/svc/main.ts", import.meta.url).pathname;
 const withSecret = new URL("./fixtures/svc/with-secret.ts", import.meta.url).pathname;
@@ -84,5 +86,44 @@ describe("defineService database declaration (D-07)", () => {
 
   it("exports no database key when absent", () => {
     expect("database" in define().declarations()).toBe(false);
+  });
+});
+
+describe("defineService events (D-14, D-20)", () => {
+  const events = {
+    schemaBase: "https://schemas.example.test/sample",
+    aggregates: ["example"],
+    types: [
+      { type: "sample.example.created.v1", aggregate: "example", kind: "state" as const, major: 1, rev: 1 },
+    ],
+    commands: [],
+    audits: [],
+    subscriptions: [
+      { subscriber: "sample.example", topic: "sample.example", mode: "inTransaction" as const, types: [] },
+    ],
+    commandTargets: [],
+    acceptsCommandsFrom: [],
+  };
+  const base = {
+    name: "sample",
+    config: { schema: Type.Object({}), file: cfg("config.yaml") },
+    http: { routes: [] },
+  };
+
+  it("exports the events block, and the v1 schema accepts it", () => {
+    const decl = defineService({ ...base, events }).declarations();
+    expect(decl.events).toEqual(events);
+    const schema = JSON.parse(readFileSync(new URL("../schema/declarations.v1.json", import.meta.url), "utf8"));
+    expect(schema.properties.events.additionalProperties).toBe(false);
+    expect(Value.Check(DeclarationsV1, decl)).toBe(true);
+  });
+
+  it("a service without events exports no events key", () => {
+    expect("events" in defineService(base).declarations()).toBe(false);
+  });
+
+  it("refuses a subscriber outside the service's prefix", () => {
+    const bad = { ...events, subscriptions: [{ ...events.subscriptions[0]!, subscriber: "other.x" }] };
+    expect(() => defineService({ ...base, events: bad })).toThrow(/other\.x/);
   });
 });

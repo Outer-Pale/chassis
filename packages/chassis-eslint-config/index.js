@@ -1,6 +1,7 @@
 import tseslint from "typescript-eslint";
 
 const rawDb = "query through db.tx from @outer-pale/chassis-db (E06 DB-3)";
+const kafkaClient = "only @outer-pale/chassis-events talks to Kafka (M0007, E7-C-12)";
 
 export default tseslint.config(...tseslint.configs.recommended, {
   files: ["**/*.{ts,mts,js,mjs}"],
@@ -8,10 +9,16 @@ export default tseslint.config(...tseslint.configs.recommended, {
     "no-restricted-imports": [
       "error",
       {
-        paths: ["pg", "pg-pool", "postgres"].map((name) => ({
-          name,
-          message: rawDb,
-        })),
+        paths: [
+          ...["pg", "pg-pool", "postgres"].map((name) => ({
+            name,
+            message: rawDb,
+          })),
+          ...["@platformatic/kafka", "kafkajs", "node-rdkafka"].map((name) => ({
+            name,
+            message: kafkaClient,
+          })),
+        ],
       },
     ],
     "no-restricted-syntax": [
