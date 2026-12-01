@@ -6,3 +6,5 @@ export { TEST_ISSUER, mintAccessToken, mintInternalToken } from "./minter.js";
 export type { AccessTokenOptions, MintAlg, MintClaims, MintOptions } from "./minter.js";
 export { TEST_DB_PASSWORD, startTestPostgres } from "./postgres.js";
 export type { StartTestPostgresOptions, TestPostgres, TestPostgresService } from "./postgres.js";
+export { ADDITIVE_RULES, ENFORCED_RULES, migrationGates } from "./migration-gates.js";
+export type { MigrationFinding, MigrationGate, MigrationGatesOptions, MigrationGatesResult } from "./migration-gates.js";

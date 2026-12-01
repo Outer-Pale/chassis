@@ -38,7 +38,8 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "jose": "catalog:"
+    "jose": "catalog:",
+    "squawk-cli": "2.73.0"
   },
   "peerDependencies": {
     "vitest": "catalog:",

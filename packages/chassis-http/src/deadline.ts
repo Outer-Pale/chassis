@@ -2,6 +2,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEFAULT_TIMEOUT_MS } from "./routes.js";
 import { problem } from "./problem.js";
 
+/** Key under which the absolute deadline (epoch ms) is set on a verified request; `db.tx` reads it (D-04). */
+export const CHASSIS_DEADLINE = Symbol.for("chassis.deadline");
+
 const spent = new WeakSet<FastifyRequest>();
 const signals = new WeakMap<FastifyRequest, AbortSignal>();
 
@@ -38,6 +41,7 @@ export function installDeadline(app: FastifyInstance): void {
     if ((request as { caller?: unknown }).caller === undefined) return;
     const own = (request.routeOptions.config as { timeoutMs?: number } | undefined)?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const ms = Math.min(own, request.budgetMs ?? own);
+    (request as unknown as Record<symbol, number>)[CHASSIS_DEADLINE] = Date.now() + ms;
     const controller = new AbortController();
     signals.set(request, AbortSignal.any([controller.signal, request.signal]));
     const expire = (): void => {

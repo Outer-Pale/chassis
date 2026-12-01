@@ -13,7 +13,7 @@ export {
 export type { Idempotency, RouteDeclaration, RouteSchemas } from "./routes.js";
 export { PROBLEM_TYPE_BASE, Problem, ProblemException, problem } from "./problem.js";
 export type { ProblemInit } from "./problem.js";
-export { chassisErrorHandler, installErrorHandler } from "./error-handler.js";
+export { CHASSIS_PROBLEM, chassisErrorHandler, installErrorHandler } from "./error-handler.js";
 export {
   AuthSettings,
   DEFAULT_AUTH_ISSUER,
@@ -24,5 +24,6 @@ export { INTERNAL_TOKEN_HEADER, createInternalTokenVerifier, internalTokenHook }
 export type { Caller, VerifierOptions } from "./auth/verify.js";
 export { buildOpenApi, exportOpenApi, renderOpenApi } from "./openapi-export.js";
 export type { OpenApiInput } from "./openapi-export.js";
-export { deadlineSpent, installDeadline, requestSignal } from "./deadline.js";
+export { CHASSIS_DEADLINE, deadlineSpent, installDeadline, requestSignal } from "./deadline.js";
 export { decodePageToken, encodePageToken } from "./pagination.js";
+export { ifMatch, setEtag } from "./etag.js";
