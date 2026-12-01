@@ -34,6 +34,6 @@ test("openfga: real server answers a check", async () => {
   expect((await check("user:ann")).allowed).toBe(true);
   expect((await check("user:bob")).allowed).toBe(false);
 
-  const noKey = await fetch(`${fga.url}/stores/${storeId}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const noKey = await fetch(`${fga.url}/stores/${storeId}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ authorization_model_id: modelId, tuple_key: { user: "user:ann", relation: "viewer", object: "doc:1" } }) });
   expect(noKey.status).toBe(401);
 });
