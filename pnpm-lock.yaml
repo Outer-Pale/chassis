@@ -426,6 +426,9 @@ importers:
       '@microsoft/api-extractor':
         specifier: 'catalog:'
         version: 7.60.2(@types/node@26.6.11)
+      '@outer-pale/chassis-db':
+        specifier: workspace:*
+        version: link:../chassis-db
       '@outer-pale/chassis-testing':
         specifier: workspace:*
         version: link:../chassis-testing
