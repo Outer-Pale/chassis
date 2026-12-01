@@ -1,3 +1,7 @@
 # Settings of {{ name }}. Every setting has a default in src/config.ts; an environment variable
-# overrides a setting (auth.jwksUrl is AUTH__JWKS_URL). Secrets are never written here.
-{}
+# overrides a setting (auth.jwksUrl is AUTH__JWKS_URL, db.host is DB__HOST). Secrets are never written here:
+# the database password is the file /run/secrets/chassis/db-password.
+db:
+  host: postgres
+  port: 5432
+  poolMax: 10

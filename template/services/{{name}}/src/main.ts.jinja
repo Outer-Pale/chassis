@@ -1,19 +1,25 @@
 import { defineService } from "@outer-pale/chassis-core";
+import { createIdempotencyStore } from "@outer-pale/chassis-db";
 import { http, routeMeta } from "@outer-pale/chassis-http";
 import { Config } from "./config.ts";
+import { openDb, readDbPassword } from "./db.ts";
 import { routes } from "./routes/index.ts";
 
 const service = defineService({
   name: "{{ name }}",
   config: { schema: Config, file: new URL("../config/config.yaml", import.meta.url).pathname },
   http: { routes: routeMeta(routes) },
+  database: { poolMax: 10 },
 });
 
-// The service is ready once it listens; /livez and /readyz exist from the start.
-const { config, logger } = await service.start();
+// The service is ready once it listens and its database is reachable and migrated; /livez and /readyz exist from the start.
+const { config, logger, lifecycle } = await service.start();
+const db = openDb({ service: "{{ name }}", settings: config.settings.db, password: readDbPassword(), lifecycle });
 const app = await http({
   routes,
   logger,
   auth: { audience: "{{ name }}", ...config.settings.auth },
+  lifecycle,
+  db: createIdempotencyStore(db),
 });
 await app.listen({ port: 8080, host: "0.0.0.0" });
