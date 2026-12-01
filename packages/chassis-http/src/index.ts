@@ -1,2 +1,12 @@
-/** Placeholder export so the package builds and publishes at 0.1.0; real exports arrive in later plans. */
-export const chassisHttp = "@outer-pale/chassis-http" as const;
+export { KEEP_ALIVE_TIMEOUT_MS, http } from "./http.js";
+export type { HttpOptions } from "./http.js";
+export { HEALTH_PATHS, registerHealth } from "./health.js";
+export {
+  DEFAULT_TIMEOUT_MS,
+  MAX_TIMEOUT_MS,
+  RouteError,
+  checkRoutes,
+  fastifyPath,
+  routeMeta,
+} from "./routes.js";
+export type { RouteDeclaration, RouteSchemas } from "./routes.js";

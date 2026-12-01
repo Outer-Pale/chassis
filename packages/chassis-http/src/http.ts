@@ -1,0 +1,143 @@
+import { randomBytes } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import { FastifyOtelInstrumentation } from "@fastify/otel";
+import { context, isSpanContextValid, trace } from "@opentelemetry/api";
+import { lifecycle as sharedLifecycle, type ChassisLogger, type Lifecycle } from "@outer-pale/chassis-core";
+import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import { Compile } from "typebox/compile";
+import type { TSchema } from "typebox";
+import { HEALTH_PATHS, registerHealth } from "./health.js";
+import { DEFAULT_TIMEOUT_MS, RouteError, checkRoutes, fastifyPath, type RouteDeclaration } from "./routes.js";
+
+/** The idle time Fastify keeps a keep-alive socket open, in milliseconds. Above Kong's 60 s upstream idle timeout (D-07). */
+export const KEEP_ALIVE_TIMEOUT_MS = 65_000;
+
+export interface HttpOptions {
+  routes: readonly RouteDeclaration[];
+  logger: ChassisLogger;
+  /** The ingress address or CIDR whose forwarded headers are trusted. Never `true`; absent means none. */
+  trustProxy?: string | readonly string[];
+  /** Defaults to the process-wide lifecycle. */
+  lifecycle?: Lifecycle;
+}
+
+const CONNECTION_TIMEOUT_MS = 10_000;
+/** Time a socket stays open beyond a route's timeout, so a late 504 can still be written. */
+const SOCKET_SLACK_MS = 5_000;
+
+const TRACEPARENT = /^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/;
+
+/** The request id: the W3C trace id of the request. A client's `x-request-id` is never used. */
+function traceIdOf(req: IncomingMessage): string {
+  const header = req.headers["traceparent"];
+  const match = typeof header === "string" ? TRACEPARENT.exec(header) : null;
+  if (match?.[1] !== undefined && match[1] !== "0".repeat(32)) return match[1];
+  const sc = trace.getSpan(context.active())?.spanContext();
+  if (sc !== undefined && isSpanContextValid(sc)) return sc.traceId;
+  return randomBytes(16).toString("hex");
+}
+
+const validators = new WeakMap<object, ReturnType<typeof Compile>>();
+function validatorFor(schema: TSchema): ReturnType<typeof Compile> {
+  let v = validators.get(schema);
+  if (v === undefined) {
+    v = Compile(schema);
+    validators.set(schema, v);
+  }
+  return v;
+}
+
+/**
+ * Builds the service's Fastify 5 instance with the chassis settings (ADR 0005 5.1):
+ * the routes, `/livez` and `/readyz`, schemas validated as JSON Schema 2020-12 by TypeBox,
+ * and a drain that waits for requests in progress. Call `listen` on the result; the
+ * service becomes ready when it listens. Throws {@link RouteError} when a route is refused.
+ */
+export async function http(options: HttpOptions): Promise<FastifyInstance> {
+  const errors = checkRoutes(options.routes);
+  if (errors.length > 0) throw new RouteError(errors);
+  const state = options.lifecycle ?? sharedLifecycle;
+  const requestTimeout = Math.max(DEFAULT_TIMEOUT_MS, ...options.routes.map((r) => r.timeoutMs ?? 0));
+
+  const app = Fastify({
+    loggerInstance: options.logger as FastifyBaseLogger,
+    genReqId: (req) => traceIdOf(req),
+    requestIdHeader: false,
+    logController: new LogController({ requestIdLogLabel: "trace_id" }),
+    connectionTimeout: CONNECTION_TIMEOUT_MS,
+    keepAliveTimeout: KEEP_ALIVE_TIMEOUT_MS,
+    requestTimeout,
+    bodyLimit: 1_048_576,
+    trustProxy: options.trustProxy === undefined ? false : [...[options.trustProxy].flat()],
+    return503OnClosing: true,
+  });
+
+  // Schemas are TypeBox 1.x: compile and check them as JSON Schema 2020-12 (ADR 0005 5.2).
+  app.setValidatorCompiler(({ schema }) => {
+    const v = validatorFor(schema as TSchema);
+    return (data) => {
+      const converted = v.Convert(data);
+      if (v.Check(converted)) return { value: converted };
+      const first = v.Errors(converted)[0];
+      return { error: new Error(first === undefined ? "invalid" : first.message) };
+    };
+  });
+  app.setSerializerCompiler(({ schema }) => {
+    const v = validatorFor(schema as TSchema);
+    return (data) => JSON.stringify(v.Clean(data));
+  });
+
+  await app.register(new FastifyOtelInstrumentation().plugin());
+
+  // While draining: refuse new work, keep health routes up, and close keep-alive sockets.
+  let inflight = 0;
+  let idle: (() => void) | undefined;
+  app.addHook("onRequest", async (request, reply) => {
+    // The 10 s connection timeout guards idle sockets; a route may legitimately run longer (REQ-4.14).
+    const socket = request.raw.socket;
+    const own = request.routeOptions.config as { timeoutMs?: number } | undefined;
+    if (own?.timeoutMs !== undefined && typeof socket.setTimeout === "function") {
+      socket.setTimeout(own.timeoutMs + SOCKET_SLACK_MS);
+      // Back to what Node sets for an idle keep-alive socket.
+      reply.raw.once("close", () => {
+        if (!socket.destroyed) socket.setTimeout(KEEP_ALIVE_TIMEOUT_MS);
+      });
+    }
+    const path = request.url.split("?")[0] ?? "";
+    if (HEALTH_PATHS.includes(path)) return;
+    if (state.draining) {
+      return reply
+        .code(503)
+        .header("connection", "close")
+        .type("application/problem+json")
+        .send({ type: "about:blank", title: "Service Unavailable", status: 503 });
+    }
+    inflight += 1;
+    reply.raw.once("close", () => {
+      inflight -= 1;
+      if (inflight === 0) idle?.();
+    });
+  });
+  app.addHook("onSend", async (_request, reply) => {
+    if (state.draining) void reply.header("connection", "close");
+  });
+
+  registerHealth(app, state);
+  for (const r of options.routes) {
+    app.route({
+      method: r.method,
+      url: fastifyPath(r.path),
+      schema: { ...r.schema },
+      bodyLimit: r.bodyLimit ?? 1_048_576,
+      config: { timeoutMs: r.timeoutMs ?? DEFAULT_TIMEOUT_MS } as Record<string, unknown>,
+      handler: r.handler,
+    });
+  }
+
+  state.registerDrainer(async () => {
+    if (inflight > 0) await new Promise<void>((resolve) => (idle = resolve));
+    await app.close();
+  });
+  app.server.once("listening", () => state.markReady());
+  return app;
+}
