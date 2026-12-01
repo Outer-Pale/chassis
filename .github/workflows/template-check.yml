@@ -1,0 +1,159 @@
+name: template-check
+
+# Proves the service template (spec REQ-3.2, REQ-3.3, REQ-3.17): a copy of it, in a scratch workspace that
+# installs the published chassis packages, passes its own checks, builds into an image that starts healthy on
+# Node 26 in the distroless base image, and holds nothing but the files design-checkpoint 3.4 lists.
+# The scratch workspace is a root of its own, so it needs a read token for the chassis packages (GITHUB_TOKEN).
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - template/**
+      - .github/workflows/template-check.yml
+  push:
+    branches: [main]
+    paths:
+      - template/**
+      - .github/workflows/template-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  template:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      COPIER_VERSION: 9.19.1
+      # The chassis packages the scratch workspace installs. 0.1.2 carries conformance() (plan 02-14).
+      CHASSIS_VERSION: 0.1.2
+      NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - name: Copy the template into a scratch workspace
+        run: |
+          set -euo pipefail
+          ws="$RUNNER_TEMP/ws"
+          pipx run --spec "copier==$COPIER_VERSION" copier copy --defaults --data name=probe --data target=platform template "$ws"
+          echo "WS=$ws" >> "$GITHUB_ENV"
+
+      - name: The copy holds exactly the template's files and no others
+        run: |
+          set -euo pipefail
+          cd "$WS"
+          find . -type f | sort > "$RUNNER_TEMP/actual.txt"
+          cat > "$RUNNER_TEMP/expected.txt" <<'LIST'
+          ./.copier-answers.probe.yml
+          ./contracts/probe/declarations.json
+          ./contracts/probe/package.json
+          ./services/probe/Dockerfile
+          ./services/probe/config/config.yaml
+          ./services/probe/eslint.config.js
+          ./services/probe/package.json
+          ./services/probe/src/config.ts
+          ./services/probe/src/main.ts
+          ./services/probe/tsconfig.json
+          LIST
+          diff "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
+          grep -q '"name": "@outer-pale/probe-contract"' contracts/probe/package.json
+          grep -q 'mount=type=secret,id=npm' services/probe/Dockerfile
+          # The last FROM, the base the service runs on, is pinned by digest.
+          grep -E '^FROM ' services/probe/Dockerfile | tail -n 1 | grep -Eq '@sha256:[0-9a-f]{64}$'
+
+      - name: Make the scratch directory a pnpm workspace and install from the registry
+        run: |
+          set -euo pipefail
+          cd "$WS"
+          cat > package.json <<'JSON'
+          {"name":"scratch","private":true,"version":"0.0.0","type":"module","packageManager":"pnpm@12.25.1"}
+          JSON
+          cat > pnpm-workspace.yaml <<YAML
+          packages:
+            - services/*
+            - contracts/*
+          minimumReleaseAge: 4320
+          minimumReleaseAgeExclude:
+            - "@outer-pale/*"
+          trustPolicy: no-downgrade
+          trustPolicyExclude:
+            - "@outer-pale/*"
+          engineStrict: true
+          strictDepBuilds: true
+          allowBuilds:
+            protobufjs: true
+          catalog:
+            "@outer-pale/chassis-core": $CHASSIS_VERSION
+            "@outer-pale/chassis-http": $CHASSIS_VERSION
+            "@outer-pale/chassis-testing": $CHASSIS_VERSION
+            "@outer-pale/chassis-tsconfig": $CHASSIS_VERSION
+            "@outer-pale/chassis-eslint-config": $CHASSIS_VERSION
+            "@types/node": ^26.0.0
+            eslint: ^10.16.0
+            typebox: ^1.4.7
+            typescript: ^5.9.0
+            vitest: ^5.1.2
+          YAML
+          printf '@outer-pale:registry=https://npm.pkg.github.com\nengine-strict=true\n' > .npmrc
+          printf '**/node_modules\n.git\n' > .dockerignore
+          printf '//npm.pkg.github.com/:_authToken=%s\n' "$NPM_TOKEN" > "$RUNNER_TEMP/npmrc"
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" pnpm install
+          rm -f "$RUNNER_TEMP/npmrc"
+
+      - name: The generated service's own checks pass
+        run: |
+          set -euo pipefail
+          cd "$WS"
+          pnpm --filter probe check
+          pnpm --filter probe test
+
+      - name: The declarations the service exports match the committed ones (the chassis version aside)
+        run: |
+          set -euo pipefail
+          cd "$WS/services/probe"
+          pnpm exec chassis declarations export --out "$RUNNER_TEMP/contracts"
+          diff <(jq -S 'del(.service.chassisVersion)' "$RUNNER_TEMP/contracts/probe/declarations.json") \
+               <(jq -S 'del(.service.chassisVersion)' ../../contracts/probe/declarations.json)
+
+      - name: Build the image with the token as a BuildKit secret
+        run: |
+          set -euo pipefail
+          cd "$WS"
+          docker build -f services/probe/Dockerfile --secret id=npm,env=NPM_TOKEN -t probe:check .
+
+      - name: The token is in no layer, the health check is exec form, and the user is not root
+        run: |
+          set -euo pipefail
+          if docker history --no-trunc probe:check | grep -qF -- "$NPM_TOKEN"; then
+            echo "::error::the package token is in the image history"; exit 1
+          fi
+          test "$(docker inspect probe:check --format '{{json .Config.Healthcheck.Test}}')" = \
+            '["CMD","/nodejs/bin/node","/app/node_modules/@outer-pale/chassis-core/bin/health.js"]'
+          test "$(docker inspect probe:check --format '{{.Config.User}}')" = nonroot
+
+      - name: The container starts healthy on Node 26 and has no shell
+        run: |
+          set -euo pipefail
+          docker run -d --name probe probe:check
+          trap 'docker logs probe || true; docker rm -f probe >/dev/null' EXIT
+          for _ in $(seq 1 40); do
+            status=$(docker inspect probe --format '{{.State.Health.Status}}')
+            echo "health: $status"
+            [ "$status" = healthy ] && break
+            sleep 3
+          done
+          [ "$status" = healthy ]
+          docker exec probe /nodejs/bin/node -v | tee /dev/stderr | grep -q '^v26\.'
+          if docker exec probe sh -c true; then
+            echo "::error::a shell ran in the container"; exit 1
+          fi
+          echo "no shell in the container: ok"
