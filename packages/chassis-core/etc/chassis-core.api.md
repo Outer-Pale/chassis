@@ -5,10 +5,28 @@
 ```ts
 
 import { Static } from 'typebox';
+import type { TObject } from 'typebox';
 import Type from 'typebox';
 
 // @public
 export const chassisVersion = "0.0.0";
+
+// @public
+export class ConfigError extends Error {
+    constructor(errors: readonly string[]);
+    // (undocumented)
+    readonly errors: readonly string[];
+}
+
+// @public
+export type ConfigSource = {
+    kind: "file";
+} | {
+    kind: "default";
+} | {
+    kind: "override";
+    variable: string;
+};
 
 // @public
 export const DeclarationsV1: Type.TObject<{
@@ -36,6 +54,44 @@ export const DeclarationsV1: Type.TObject<{
 
 // @public
 export type DeclarationsV1 = Static<typeof DeclarationsV1>;
+
+// @public
+export function describeConfig<S extends TObject>(config: LoadedConfig<S>): string[];
+
+// @public
+export interface ExitHooks {
+    // (undocumented)
+    exit(code: number): never;
+    // (undocumented)
+    write(line: string): void;
+}
+
+// @public
+export function loadConfig<S extends TObject>(opts: LoadConfigOptions<S>): LoadedConfig<S>;
+
+// @public
+export interface LoadConfigOptions<S extends TObject> {
+    // (undocumented)
+    env: Readonly<Record<string, string | undefined>>;
+    file: string;
+    // (undocumented)
+    schema: S;
+    secrets?: readonly string[];
+    secretsRoot?: string;
+}
+
+// @public
+export function loadConfigOrExit<S extends TObject>(opts: LoadConfigOptions<S>, hooks?: ExitHooks): LoadedConfig<S>;
+
+// @public
+export interface LoadedConfig<S extends TObject> {
+    // (undocumented)
+    secret(name: string): string;
+    readonly secretNames: readonly string[];
+    // (undocumented)
+    readonly settings: Static<S>;
+    readonly sources: Readonly<Record<string, ConfigSource>>;
+}
 
 // (No @packageDocumentation comment for this package)
 

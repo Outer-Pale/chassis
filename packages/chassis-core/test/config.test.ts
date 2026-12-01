@@ -3,12 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
-import {
-  ConfigError,
-  describeConfig,
-  loadConfig,
-  loadConfigOrExit,
-} from "../src/config/load.js";
+import { describeConfig } from "../src/config/describe.js";
+import { ConfigError, loadConfig, loadConfigOrExit } from "../src/config/load.js";
 
 const Schema = Type.Object(
   {
@@ -109,8 +105,8 @@ describe("describeConfig", () => {
     const cfg = loadConfig(base({ env: { HTTP__PORT: "9090" } }));
     const out = describeConfig(cfg).join("\n");
     expect(out).toContain("http.port = 9090 (override from HTTP__PORT)");
-    expect(out).toContain("name = sample (file)");
-    expect(out).toContain("logLevel = info (default)");
+    expect(out).toContain('name = "sample" (file)');
+    expect(out).toContain('logLevel = "info" (default)');
     expect(out).toContain("db-password = <hidden>");
     expect(out).not.toContain("hunter2-value");
   });
