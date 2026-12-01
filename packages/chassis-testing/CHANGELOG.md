@@ -1,5 +1,12 @@
 # @outer-pale/chassis-testing
 
+## 0.1.7
+
+### Patch Changes
+
+- 8be434e: Add `startTestOpenFga()` (OpenFGA v1.23.0 by digest, memory datastore, preshared key) and `startFakeOpenFga()` (a `node:http` fake with recorded requests and injected failures) for authorization tests.
+- dee8c62: conformance() grows the authz group (`authz` option): relations declare sensitivity, one refusal audit per minute, a cross-tenant check makes no OpenFGA call, and the declared caller kinds are refused both ways. `authzChecks` and the check functions are exported. (OUT-198)
+
 ## 0.1.6
 
 ### Patch Changes

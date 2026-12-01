@@ -1,5 +1,19 @@
 # @outer-pale/chassis-events
 
+## 0.1.7
+
+### Patch Changes
+
+- 112d362: The retry timer and `redrive` now run `outsideTransaction` handlers. A parked outside record is run through the same session lock and `commit()` as a live one, with its parked row as the finish step: on success one inbox row is written and the parked row is deleted in the same transaction; a failure is counted like any other attempt. The live path still waits behind any parked record of its key; only the parked head skips that check. `redrive` stops at the first outside record that fails, as for transaction handlers. The internal `OUTSIDE_NOT_RETRIABLE` guard is gone. `discard` is unchanged.
+- b0d12a4: `startEvents`, `subscribe`, `redrive`, `discard` and `RedriveWiring` now take `db: Db<any>`, so a service passes its typed `Db<DB>` with no cast and the template's `forEvents` helper is no longer needed. `Db`'s own default type argument is unchanged, and callers that still pass the untyped `Db` compile as before.
+- b32502d: The envelope actor of a service's call made for a person, and final refusals in message handlers. A request context carrying `Symbol.for("chassis.onBehalfOf")` = `{ id, via }` (set by chassis-http) gives `ce_authtype` `app_user`, `ce_authid` the person and `ce_authclaims` exactly `{"via":"<via>"}`; a command record received on `cmd.<me>` keeps the person but its claims become exactly `{"via":"<ce_source>"}`, so the direct and outbox paths of a grant carry the same actor (D-23). A handler error carrying `Symbol.for("chassis.finalRefusal")` (exported as `FINAL_REFUSAL`, with `isFinalRefusal`) is final: its transaction rolls back, the inbox row commits, nothing is parked or reported, and one `chassis.events.final_refusal` line is logged. Any other error still parks. Exports `ON_BEHALF_OF`.
+- edf833d: chassis-authz: `authz.require(ctx, relation, object)` answers a refused check with a 403 `forbidden` Problem. The first refusal of an (actor, action, object) in a minute writes one `<svc>.audit.refusal.v1` record (payload `action`, `object`, `reason`) through `trx.audit`, in its own short `db.tx` with a fresh context, before the 403 is thrown: it is not rolled back with the handler's transaction and an idempotent request does not refuse it as a second transaction. Later refusals in the window add 1 to the `chassis.authz.refusals` counter (attributes `action`, `service`). In a message handler the 403 also carries `Symbol.for("chassis.finalRefusal")`, so the live consumer loop records the message as handled, not parked and not reported. `authz()` now returns `eventsOptions` (spread into `events({...})`, declaring the refusal audit type) and `useDb(db)` (the database `require` audits through). New exports `REFUSAL_ACTION`, `RefusalAuditSchema`, `refusalAuditType`, `REFUSAL_WINDOW_MS`, `REFUSALS_COUNTER`. chassis-events exports `messageContext(envelope)`, so a handler can pass its record's context to `require`.
+- Updated dependencies [a3f584a]
+- Updated dependencies [11fb0cf]
+- Updated dependencies [08c53cf]
+  - @outer-pale/chassis-core@0.1.7
+  - @outer-pale/chassis-db@0.1.7
+
 ## 0.1.6
 
 ### Patch Changes
