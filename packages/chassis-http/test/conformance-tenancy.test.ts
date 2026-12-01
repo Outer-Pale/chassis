@@ -95,11 +95,27 @@ describe("tenancy: tenant first and RLS on (TN-1)", () => {
     expect(failures.join("\n")).toContain("tenant_id must be text not null");
   });
 
-  it("reads the markers from the first line of the files: chassis-db's own table is the only chassis one", () => {
-    expect(markedGlobalTables(chassisMigrationsDir)).toEqual(["chassis_idempotency"]);
+  it("reads the markers from the first line of the files: chassis-db's own table is the only chassis ones", () => {
+    expect(markedGlobalTables(chassisMigrationsDir)).toEqual([
+      "chassis_idempotency",
+      "chassis_outbox",
+      "chassis_heartbeat",
+      "chassis_inbox",
+      "chassis_parked",
+      "chassis_delivery",
+    ]);
     expect(markedGlobalTables(`${fixture("extra-global")}/migrations`)).toEqual(["country_codes"]);
     expect(markedGlobalTables(`${fixture("good")}/migrations`)).toEqual([]);
-    expect([...CHASSIS_GLOBAL_TABLES]).toEqual(["chassis_idempotency", "chassis_migrations", "pgmigrations"]);
+    expect([...CHASSIS_GLOBAL_TABLES]).toEqual([
+      "chassis_idempotency",
+      "chassis_outbox",
+      "chassis_heartbeat",
+      "chassis_inbox",
+      "chassis_parked",
+      "chassis_delivery",
+      "chassis_migrations",
+      "pgmigrations",
+    ]);
   });
 });
 

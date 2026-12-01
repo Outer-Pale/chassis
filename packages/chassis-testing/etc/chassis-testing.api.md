@@ -254,6 +254,7 @@ export function startTestPostgres(opts: StartTestPostgresOptions): Promise<TestP
 
 // @public
 export interface StartTestPostgresOptions {
+    logical?: boolean;
     services: readonly string[];
 }
 
@@ -309,6 +310,7 @@ export interface TestPostgres {
 export interface TestPostgresService {
     // (undocumented)
     readonly app: string;
+    readonly cdc: string;
     // (undocumented)
     readonly database: string;
     // (undocumented)
