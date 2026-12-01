@@ -1,0 +1,26 @@
+{
+  "name": "@outer-pale/chassis-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Chassis core: configuration, logging, telemetry and service lifecycle.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "files": ["dist"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "publint && attw --pack . --profile esm-only && api-extractor run"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "catalog:",
+    "@microsoft/api-extractor": "catalog:",
+    "@outer-pale/chassis-tsconfig": "workspace:*",
+    "publint": "catalog:",
+    "typescript": "catalog:"
+  }
+}

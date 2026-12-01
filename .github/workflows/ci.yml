@@ -1,0 +1,73 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Print the toolchain versions
+        run: pnpm ls -r --depth 0 eslint typescript-eslint typescript
+      - name: Build
+        run: pnpm build
+      - name: publint, attw and API Extractor (an unreported export fails)
+        run: pnpm check
+      - name: Expected failure, a TypeScript enum is refused
+        run: |
+          if out=$(pnpm exec tsc --noEmit -p test/fixtures/tsconfig.json 2>&1); then
+            echo "::error::the enum fixture compiled"; exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -q "TS1294"
+      - name: Expected failure, an install script not in allowBuilds is refused
+        run: |
+          probe=$(mktemp -d)
+          cp .npmrc pnpm-workspace.yaml "$probe"/
+          sed -i '/^packages:/,/^$/d;/^catalog:/,$d' "$probe/pnpm-workspace.yaml"
+          cp -r test/fixtures/install-script "$probe/fix"
+          echo '{"name":"probe","private":true,"version":"0.0.0","dependencies":{"install-script-fixture":"file:./fix"}}' > "$probe/package.json"
+          cd "$probe"
+          if out=$(pnpm install 2>&1); then
+            echo "::error::an unlisted install script was allowed"; exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -q "ERR_PNPM_IGNORED_BUILDS"
+      - name: The retired permissions contract name appears nowhere
+        run: |
+          if grep -rIn --exclude-dir=node_modules --exclude-dir=.git --exclude=ci.yml "@setpiece/permissions-contract" .; then
+            echo "::error::use @outer-pale/permissions-contract (spec REQ-2.11)"; exit 1
+          fi
+
+  node25-refused:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 25
+      - name: Expected failure, install on Node 25 is refused
+        run: |
+          node --version
+          if out=$(pnpm install --frozen-lockfile 2>&1); then
+            echo "::error::install succeeded on Node 25"; exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -q "ERR_PNPM_UNSUPPORTED_ENGINE"

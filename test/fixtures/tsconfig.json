@@ -1,0 +1,4 @@
+{
+  "extends": "../../packages/chassis-tsconfig/tsconfig.json",
+  "include": ["enum.ts"]
+}

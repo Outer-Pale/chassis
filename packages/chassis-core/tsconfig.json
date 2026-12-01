@@ -1,0 +1,9 @@
+{
+  "extends": "@outer-pale/chassis-tsconfig/tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true
+  },
+  "include": ["src"]
+}
