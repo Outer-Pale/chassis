@@ -149,6 +149,7 @@ export const EVENT_CODES: Readonly<{
     readonly unknownCommandParked: "chassis.events.unknown_command_parked";
     readonly schemaInvalidParked: "chassis.events.schema_invalid_parked";
     readonly parkingFailed: "chassis.events.parking_failed";
+    readonly parkedExhausted: "chassis.events.parked_exhausted";
 }>;
 
 // @public (undocumented)
@@ -257,6 +258,9 @@ export class InvalidEventPayloadError extends Error {
 }
 
 // @public
+export const MAX_ATTEMPTS: number;
+
+// @public
 export const MESSAGE_CONTEXT: unique symbol;
 
 // @public
@@ -318,6 +322,23 @@ export type ReadHeadersResult = {
 };
 
 // @public
+export const RETRY_JITTER = 0.2;
+
+// @public
+export const RETRY_SCHEDULE_MS: readonly number[];
+
+// @public
+export interface RetryClock {
+    setTimer(run: () => void, ms: number): () => void;
+}
+
+// @public
+export interface RetryOptions {
+    clock?: RetryClock;
+    random?: () => number;
+}
+
+// @public
 export function subscribe(options: SubscribeOptions): Subscription;
 
 // @public
@@ -345,6 +366,7 @@ export interface SubscribeOptions {
     logger?: LoopLogger;
     platformIndex?: PlatformIndex;
     reportLogger?: ChassisLogger;
+    retries?: RetryOptions;
     retryDelayMs?: number;
     subscriber: string;
     // (undocumented)

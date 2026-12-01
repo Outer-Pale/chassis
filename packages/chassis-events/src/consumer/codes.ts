@@ -23,6 +23,8 @@ export const EVENT_CODES = Object.freeze({
   schemaInvalidParked: "chassis.events.schema_invalid_parked",
   /** Writing the parked row failed; the loop holds the record, commits no offset and retries. */
   parkingFailed: "chassis.events.parking_failed",
+  /** Retries of a parked key ran out; it stays parked until redriven (C0024 R-1: the second and last report of the episode). */
+  parkedExhausted: "chassis.events.parked_exhausted",
 } as const);
 
 export type EventCode = (typeof EVENT_CODES)[keyof typeof EVENT_CODES];

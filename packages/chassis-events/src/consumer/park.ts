@@ -10,6 +10,9 @@ import type { RawRecord } from "./loop.js";
 /** After this many deliveries of one record with no outcome, it is parked without running the handler (P-8). */
 export const PARK_AT_DELIVERY = 3;
 
+/** The start of `last_error` for a command type with no handler: the start-up retry (P-11) finds such keys by it. */
+export const UNKNOWN_COMMAND_ERROR = "no handler for command type";
+
 /** The partition key of a record: its Kafka key, or `ce_subject` when the record has none. */
 export function partitionKeyOf(record: RawRecord, envelope: Envelope): string {
   return record.key?.toString("utf8") ?? envelope.subject;

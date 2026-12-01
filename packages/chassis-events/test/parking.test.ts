@@ -13,6 +13,7 @@ import { EVENT_CODES } from "../src/index.js";
 import type { Handler } from "../src/index.js";
 import { subscribeWith } from "../src/consumer/subscribe.js";
 import type { SubscribeTestHooks, Subscription } from "../src/consumer/subscribe.js";
+import { manualClock } from "./helpers/clock.js";
 import { makeEnvelope, produce } from "./helpers/produce.js";
 
 const SCHEMA = { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", required: ["name"], properties: { name: { type: "string" } } };
@@ -105,6 +106,7 @@ async function run(f: { topic: string; type: string; subscriber: string }, handl
       ],
       kafka: { brokers: [kafka.bootstrap] },
       retryDelayMs: 50,
+      retries: { clock: manualClock() },
       reportLogger,
       logger: {
         warn: (message, fields = {}) => void logs.push({ level: "warn", message, fields }),
@@ -245,6 +247,7 @@ describe("parking", () => {
         platformIndex,
         kafka: { brokers: [kafka.bootstrap] },
         retryDelayMs: 50,
+        retries: { clock: manualClock() },
         reportLogger: { error: (fields: Record<string, unknown>) => void reports.push(fields) } as unknown as ChassisLogger,
         logger: { warn: (message, fields = {}) => void logs.push({ level: "warn", message, fields }), error: (message, fields = {}) => void logs.push({ level: "error", message, fields }) },
       },

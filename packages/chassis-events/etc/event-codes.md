@@ -24,6 +24,15 @@ A record that cannot be handled right now is parked per key (design checkpoint 4
 | `chassis.events.parked` | 2, 4 | parked | The handler failed (`reason: handler-failed`), the record reached its third delivery with no outcome (`third-delivery`, the handler is not run, P-8), or the key already had a parked record (`behind`). |
 | `chassis.events.unknown_command_parked` | 1b | parked | A command type on `cmd.<me>` with no handler. Parked at once; an unknown event or audit type is skipped instead. |
 | `chassis.events.schema_invalid_parked` | 1c | parked | The payload is not valid JSON or fails the highest installed revision of its major. |
+| `chassis.events.parked_exhausted` | retry | stays parked | The retries of a parked key ran out (see "Retries of parked keys"). Logged once, with the second and last exception report of the episode. |
 | `chassis.events.parking_failed` | 4 | held | Writing the parked row failed (logged at error level). The loop holds the record, commits no offset and retries with a growing wait (`retryDelayMs`, doubling to 32 times that, at most 30 s) until it works. Nothing past the record is read, so nothing is lost or reordered. |
 
-The delivery count is taken once per delivery from Kafka. A retry in place after a database error is the same delivery, so a healthy record is not pushed toward its third delivery by an outage. A handler error that is really a database outage is parked like any other handler error until plan 04-34 adds retries before parking.
+The delivery count is taken once per delivery from Kafka. A retry in place after a database error is the same delivery, so a healthy record is not pushed toward its third delivery by an outage. A handler error that is really a database outage is parked like any other handler error; the retries below are what recovers it.
+
+## Retries of parked keys
+
+A timer retries each parked key, outside the Kafka loop. Waits: 1 s, 5 s, 30 s and 2 min after the failures that park and retry it (`RETRY_SCHEDULE_MS`), each multiplied by a random factor between 0.8 and 1.2, so five attempts in all (`MAX_ATTEMPTS`), counted in `chassis_parked.attempts`. One attempt is one transaction in the record's tenant under the key's lock: the inbox first (a record already handled is only cleared), then the handler. On success the inbox row is written, the parked row deleted and the key's next parked record is tried, in the order parked. A failure is counted in its own transaction. A failure of the database itself, before the handler starts, is not an attempt: the key is looked at again after about 5 s.
+
+Retries make no exception report. The fifth failure makes the second and last report of the episode, with code `chassis.events.parked_exhausted`; the key then stays parked until it is redriven. The schedule runs from memory: after a restart each key resumes at the wait that follows its stored `attempts`, and a key at five attempts is not scheduled. At start-up a key whose first parked record is an unknown command type is retried at once, before any new record is read (P-11), so a subscriber started with the missing handler clears it.
+
+The gauge `chassis.events.parked` (attribute `subscriber`) reports how many keys the subscriber has parked. Its name is reversible until Phase 6 adopts it.

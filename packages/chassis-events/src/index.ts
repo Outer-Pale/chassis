@@ -34,4 +34,5 @@ export { MESSAGE_CONTEXT, NoActorError, envelopeFromContext, type ContextColumns
 export { DISCARD_ACTION, DiscardAuditSchema } from "./audit-types.js";
 export { subscribe } from "./consumer/subscribe.js";
 export { EVENT_CODES, type EventCode } from "./consumer/codes.js";
+export { MAX_ATTEMPTS, RETRY_JITTER, RETRY_SCHEDULE_MS, type RetryClock, type RetryOptions } from "./consumer/retry.js";
 export type { ConsumedMessage, Handler, HandlerRegistration, SubscribeKafka, SubscribeOptions, Subscription } from "./consumer/subscribe.js";
