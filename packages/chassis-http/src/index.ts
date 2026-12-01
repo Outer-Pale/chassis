@@ -27,3 +27,5 @@ export type { OpenApiInput } from "./openapi-export.js";
 export { CHASSIS_DEADLINE, deadlineSpent, installDeadline, requestSignal } from "./deadline.js";
 export { decodePageToken, encodePageToken } from "./pagination.js";
 export { ifMatch, setEtag } from "./etag.js";
+export { CHASSIS_TX_HOOKS, IDEMPOTENCY_KEY_PATTERN } from "./idempotency.js";
+export type { IdempotencyRecord, IdempotencyScope, IdempotencyStore, StoredResponse } from "./idempotency.js";

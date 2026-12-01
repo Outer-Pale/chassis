@@ -45,6 +45,11 @@ export interface CreateDbOptions {
 }
 
 // @public
+export function createIdempotencyStore(db: {
+    readonly pool: pg.Pool;
+}): IdempotencyStore;
+
+// @public
 export interface Db<DB = unknown> {
     destroy(): Promise<void>;
     readonly pool: pg.Pool;
@@ -77,6 +82,18 @@ export function defineAggregate(spec: AggregateSpec): Aggregate;
 export interface DeleteResult {
     // (undocumented)
     readonly version: number;
+}
+
+// @public
+export interface IdempotencyStore {
+    // (undocumented)
+    insert(trx: unknown, record: IdempotencyScope & StoredIdempotency & {
+        response_status: number;
+    }): Promise<void>;
+    // Warning: (ae-forgotten-export) The symbol "IdempotencyScope" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    read(scope: IdempotencyScope): Promise<StoredIdempotency | undefined>;
 }
 
 // @public
@@ -147,6 +164,18 @@ export class SecondAggregateError extends Error {
     readonly first: string;
     // (undocumented)
     readonly second: string;
+}
+
+// @public
+export interface StoredIdempotency {
+    // (undocumented)
+    request_hash: string;
+    // (undocumented)
+    response_body: unknown;
+    // (undocumented)
+    response_headers: Record<string, string> | null;
+    // (undocumented)
+    response_status: number | null;
 }
 
 // @public
