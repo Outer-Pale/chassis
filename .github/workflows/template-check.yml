@@ -31,8 +31,8 @@ jobs:
       packages: read
     env:
       COPIER_VERSION: 9.19.1
-      # The chassis packages the scratch workspace installs. 0.1.6 carries chassis-events: the outbox writer and startEvents (plans 04-10, 04-20, 04-21).
-      CHASSIS_VERSION: 0.1.6
+      # The chassis packages the scratch workspace installs. 0.1.7 carries chassis-authz: checks, the refusal audit and trx.grant (plans 05-10 to 05-15).
+      CHASSIS_VERSION: 0.1.7
       NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # The ref the schema revision gate compares against. The scratch workspace commits its contract once (below), so HEAD is the base here;
       # a real service's CI sets the branch the change merges into (for example origin/main).
@@ -64,6 +64,7 @@ jobs:
           ./contracts/probe/declarations.json
           ./contracts/probe/package.json
           ./contracts/probe/schemas/probe.audit.discard.v1/1.json
+          ./contracts/probe/schemas/probe.audit.refusal.v1/1.json
           ./contracts/probe/schemas/probe.example.changed.v1/1.json
           ./contracts/probe/schemas/probe.example.created.v1/1.json
           ./contracts/probe/schemas/probe.example.deleted.v1/1.json
@@ -72,6 +73,8 @@ jobs:
           ./services/probe/eslint.config.js
           ./services/probe/migrations/0001_init.sql
           ./services/probe/package.json
+          ./services/probe/src/authz.ts
+          ./services/probe/src/authz/model.fga
           ./services/probe/src/config.ts
           ./services/probe/src/db-types.ts
           ./services/probe/src/db.ts
@@ -81,6 +84,8 @@ jobs:
           ./services/probe/src/routes/example.ts
           ./services/probe/src/routes/index.ts
           ./services/probe/src/subscriptions.ts
+          ./services/probe/test/authz-rig.ts
+          ./services/probe/test/authz.test.ts
           ./services/probe/test/conformance.test.ts
           ./services/probe/test/events.test.ts
           ./services/probe/test/example.test.ts
@@ -99,6 +104,13 @@ jobs:
           jq -e '.events.schemaBase == "https://outer-pale.github.io/set-piece-project"' contracts/probe/declarations.json
           # D-29: the template ships no fault path.
           if grep -rniE 'faults' services/probe/src services/probe/config; then echo "::error::the template ships a fault path"; exit 1; fi
+          # D-20, D-13: the model's types start with the service's underscore name; the service calls permissions, and OpenFGA is
+          # never a uses entry, so it never becomes a start-up dependency (R-6, RESEARCH Pitfall 8).
+          grep -q '^type probe_example$' services/probe/src/authz/model.fga
+          jq -e '.calls == ["permissions"] and (.events.commandTargets | index("permissions")) and (.uses | index("openfga") | not)' contracts/probe/declarations.json
+          if grep -nE 'uses.*openfga' services/probe/src/config.ts services/probe/src/main.ts; then echo "::error::openfga must not be a uses entry"; exit 1; fi
+          # D-25: no cast between Db<DB> and the untyped Db.
+          if grep -rn 'forEvents' services/probe/src; then echo "::error::the forEvents cast is back"; exit 1; fi
           # The last FROM, the base the service runs on, is pinned by digest.
           grep -E '^FROM ' services/probe/Dockerfile | tail -n 1 | grep -Eq '@sha256:[0-9a-f]{64}$'
 
@@ -139,7 +151,9 @@ jobs:
                       'schema revisions unchanged (EVT-04)' \
                       'events: chassis tables match the design' 'events: app role cannot rewrite the outbox' \
                       'events: undeclared type refused at write' 'events: envelope from the caller' \
-                      'events: change without event fails commit'; do
+                      'events: change without event fails commit' \
+                      'authz: owner reads at once and another person gets 403' \
+                      'authz: declarations export lists calls and the permissions target'; do
             grep -F "$name" "$RUNNER_TEMP/test.log" | grep -qF '✓' || { echo "::error::check not passing: $name"; exit 1; }
           done
 
@@ -165,6 +179,7 @@ jobs:
             exit 1
           fi
           for type in created changed deleted; do test -f "../../contracts/probe/schemas/probe.example.$type.v1/1.json"; done
+          test -f ../../contracts/probe/schemas/probe.audit.refusal.v1/1.json
           test -f ../../contracts/probe/asyncapi.yaml
 
       - name: Build the image with the token as a BuildKit secret
@@ -189,6 +204,8 @@ jobs:
           docker create --name probe-files probe:check >/dev/null
           trap 'docker rm -f probe-files >/dev/null' EXIT
           docker cp probe-files:/app/migrations/0001_init.sql - | grep -q 'create table examples'
+          # authz() reads the model module at start-up, so the image must carry it.
+          docker cp probe-files:/app/src/authz/model.fga - | grep -q 'type probe_example'
 
       - name: Postgres 18 with the service's roles, as the platform's init makes them
         run: |
@@ -217,7 +234,10 @@ jobs:
           # The password is a file with no trailing newline, mounted where the chassis reads it.
           mkdir -p "$RUNNER_TEMP/secrets"
           printf 'test-password' > "$RUNNER_TEMP/secrets/db-password"
-          chmod 0644 "$RUNNER_TEMP/secrets/db-password"
+          # The OpenFGA key and the client secret authz and service tokens read; dummies, since nothing is called at start-up.
+          printf 'dummy-openfga-key' > "$RUNNER_TEMP/secrets/openfga-key"
+          printf 'dummy-client-secret' > "$RUNNER_TEMP/secrets/client-secret"
+          chmod 0644 "$RUNNER_TEMP/secrets/db-password" "$RUNNER_TEMP/secrets/openfga-key" "$RUNNER_TEMP/secrets/client-secret"
 
       - name: The migrate container applies the migrations
         run: |
@@ -226,10 +246,18 @@ jobs:
             --import @outer-pale/chassis-core/register /app/node_modules/@outer-pale/chassis-core/bin/chassis.js migrate --service /app/src/main.ts --dir /app
           docker exec pg psql -U postgres -d probe -tAc "select count(*) from pgmigrations" | grep -qx 1
 
-      - name: The container starts healthy on Node 26 and has no shell
+      - name: The container starts healthy on Node 26 with no OpenFGA running, and has no shell
         run: |
           set -euo pipefail
-          docker run -d --name probe --network tc -e DB__HOST=pg -v "$RUNNER_TEMP/secrets/db-password:/run/secrets/chassis/db-password:ro" probe:check
+          # R-6: no OpenFGA, permissions or edge-auth exists on this network. The URLs point at names that do not resolve, and the
+          # store and model ids are dummies: the service must still start and report ready, because OpenFGA is never a
+          # start-up or readiness dependency (checks fail closed at run time instead).
+          docker run -d --name probe --network tc -e DB__HOST=pg \
+            -e AUTHZ__URL=http://openfga.invalid:8080 -e AUTHZ__STORE_ID=dummy-store -e AUTHZ__MODEL_ID=dummy-model \
+            -e USES__PERMISSIONS__URL=http://permissions.invalid:8080 -e USES__EDGE_AUTH__URL=http://edge-auth.invalid:8080 \
+            -v "$RUNNER_TEMP/secrets/db-password:/run/secrets/chassis/db-password:ro" \
+            -v "$RUNNER_TEMP/secrets/openfga-key:/run/secrets/chassis/openfga-key:ro" \
+            -v "$RUNNER_TEMP/secrets/client-secret:/run/secrets/chassis/client-secret:ro" probe:check
           trap 'docker logs probe || true; docker rm -f probe pg >/dev/null' EXIT
           for _ in $(seq 1 40); do
             status=$(docker inspect probe --format '{{.State.Health.Status}}')
@@ -252,7 +280,7 @@ jobs:
       packages: read
     env:
       COPIER_VERSION: 9.19.1
-      CHASSIS_VERSION: 0.1.6
+      CHASSIS_VERSION: 0.1.7
       NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     services:
       postgres:
