@@ -1,6 +1,6 @@
 /**
  * The stable event codes (D-25). Each is the `code` field of one log line, so Phase 6's alert rules match these exact
- * strings: renaming one is a breaking change. Documented in `etc/event-codes.md`; 04-18 adds the parking codes.
+ * strings: renaming one is a breaking change. Documented in `etc/event-codes.md`, with the parking codes.
  */
 export const EVENT_CODES = Object.freeze({
   /** The `ce_*` headers are missing or malformed (design checkpoint 4.2, step 1a). Dropped. */
@@ -15,6 +15,14 @@ export const EVENT_CODES = Object.freeze({
   commandTargetMismatch: "chassis.events.command_target_mismatch",
   /** An event or audit type or major the subscriber does not handle (step 1b). Skipped. */
   unknownTypeSkipped: "chassis.events.unknown_type_skipped",
+  /** A record was parked: its handler failed, it reached its third delivery, or it sits behind a parked record of its key (step 2 and 4). */
+  parked: "chassis.events.parked",
+  /** A command type with no handler on `cmd.<me>` was parked (step 1b). */
+  unknownCommandParked: "chassis.events.unknown_command_parked",
+  /** A payload that fails the highest installed schema revision of its major was parked (step 1c). */
+  schemaInvalidParked: "chassis.events.schema_invalid_parked",
+  /** Writing the parked row failed; the loop holds the record, commits no offset and retries. */
+  parkingFailed: "chassis.events.parking_failed",
 } as const);
 
 export type EventCode = (typeof EVENT_CODES)[keyof typeof EVENT_CODES];

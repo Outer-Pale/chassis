@@ -217,7 +217,7 @@ describe("consumer checks", () => {
     await expectNoState(subscriber);
   }, 180_000);
 
-  it("unknown command stays held", async () => {
+  it("unknown command is parked", async () => {
     const { svc, tenant, subscriber } = fresh();
     const topic = `cmd.${svc}`;
     const known = `${svc}.record.v1`;
@@ -226,10 +226,10 @@ describe("consumer checks", () => {
     const platformIndex: PlatformIndex = { tenants: [tenant], senders: { [svc]: ["sample"] }, ownedTypes: {} };
     const r = await run(subscriber, [topic], [{ topic, type: known }], { platformIndex });
     await produce(kafka.bootstrap, topic, [{ envelope: makeEnvelope({ type: `${svc}.other.v1`, tenantid: tenant, source: "sample" }) }]);
-    await waitFor("a held retry", () => r.logs.some((l) => l.level === "error"));
-    expect(await committed(subscriber, topic)).toBe(0);
+    await waitFor("the offset", async () => (await committed(subscriber, topic)) === 1);
     expect(r.handled).toEqual([]);
     expect(await count("chassis_inbox", `subscriber = '${subscriber}'`)).toBe(0);
+    expect(await count("chassis_parked", `subscriber = '${subscriber}'`)).toBe(1);
   }, 180_000);
 
   it("handler-chosen-by-topic-and-type", async () => {
@@ -304,10 +304,10 @@ describe("consumer checks", () => {
     await kafka.createTopic(topic, 1);
     const r = await run(subscriber, [topic], [{ topic, type }]);
     await produce(kafka.bootstrap, topic, [{ envelope: makeEnvelope({ type, tenantid: tenant, source: svc }), data: { name: 5 } }]);
-    await waitFor("a held retry", () => r.logs.some((l) => l.level === "error"));
+    await waitFor("the offset", async () => (await committed(subscriber, topic)) === 1);
     expect(r.handled).toEqual([]);
     expect(await count("chassis_inbox", `subscriber = '${subscriber}'`)).toBe(0);
-    expect(await committed(subscriber, topic)).toBe(0);
+    expect(await count("chassis_parked", `subscriber = '${subscriber}'`)).toBe(1);
   }, 180_000);
 
   it("highest revision of the major", async () => {

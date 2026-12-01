@@ -165,7 +165,8 @@ describe("consumer", () => {
       },
     );
     await produce(kafka.bootstrap, topic, [{ envelope: makeEnvelope({ type, tenantid: tenant }) }]);
-    await waitFor("two attempts", () => attempts >= 2);
+    await waitFor("the record parked", async () => (await count("chassis_parked", `subscriber = '${subscriber}'`)) === 1);
+    expect(attempts).toBe(1);
     expect(await count("chassis_inbox", `subscriber = '${subscriber}'`)).toBe(0);
     expect(await count("chassis_outbox", `ce_tenantid = '${tenant}'`)).toBe(0);
     expect(await count("examples", `tenant_id = '${tenant}'`)).toBe(0);
@@ -189,46 +190,30 @@ describe("consumer", () => {
     expect(await q(`select ce_authid from chassis_outbox where ce_tenantid = '${tenant}'`)).toBe("u-1");
   }, 180_000);
 
-  it("failing record holds the loop", async () => {
+  it("failing record is parked and its writes roll back", async () => {
     const { topic, subscriber, tenant, type } = await fresh();
     const first = makeEnvelope({ type, tenantid: tenant });
     const second = makeEnvelope({ type, tenantid: tenant });
     const handled: string[] = [];
     const attempts: Record<string, number> = {};
-    const offsetsWhileFailing: number[] = [];
-    let failures = 0;
-    const sub = await start(
-      subscriber,
-      topic,
-      {
-        [type]: async (trx, m) => {
-          attempts[m.envelope.id] = (attempts[m.envelope.id] ?? 0) + 1;
-          if (m.envelope.id === first.id && failures < 2) {
-            failures += 1;
-            // a write that must roll back with the failure
-            await sql`insert into chassis_inbox (subscriber, source, id) values ('wrong', 'wrong', ${randomUUID()})`.execute(trx);
-            throw new Error("handler fails");
-          }
-          handled.push(m.envelope.id);
-        },
+    const sub = await start(subscriber, topic, {
+      [type]: async (trx, m) => {
+        attempts[m.envelope.id] = (attempts[m.envelope.id] ?? 0) + 1;
+        if (m.envelope.id === first.id) {
+          // a write that must roll back with the failure
+          await sql`insert into chassis_inbox (subscriber, source, id) values ('wrong', 'wrong', ${randomUUID()})`.execute(trx);
+          throw new Error("handler fails");
+        }
+        handled.push(m.envelope.id);
       },
-      {
-        sleep: async () => {
-          offsetsWhileFailing.push(await committed(subscriber, topic));
-          await sleep(100);
-          return true;
-        },
-      },
-    );
+    });
     await produce(kafka.bootstrap, topic, [{ envelope: first }, { envelope: second }]);
     await waitFor("both offsets", async () => (await committed(subscriber, topic)) === 2);
-    expect(handled).toEqual([first.id, second.id]);
-    expect(attempts[first.id]).toBe(3);
-    expect(attempts[second.id]).toBe(1);
-    expect(offsetsWhileFailing.length).toBe(2);
-    expect(offsetsWhileFailing.every((o) => o === 0)).toBe(true);
+    expect(handled).toEqual([second.id]);
+    expect(attempts[first.id]).toBe(1);
     expect(await count("chassis_inbox", `subscriber = 'wrong'`)).toBe(0);
-    expect(await count("chassis_inbox", `subscriber = '${subscriber}'`)).toBe(2);
+    expect(await count("chassis_inbox", `subscriber = '${subscriber}'`)).toBe(1);
+    expect(await count("chassis_parked", `subscriber = '${subscriber}'`)).toBe(1);
     await sub.stop();
   }, 180_000);
 
