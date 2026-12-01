@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AuthzInput, Outbound } from "@outer-pale/chassis-core";
+import type { Db } from "@outer-pale/chassis-db";
+import { refusalAuditType } from "./audit-type.js";
+import type { RefusalAuditType } from "./audit-type.js";
 import { createChecks } from "./check.js";
 import type { Checks } from "./check.js";
 import { compareModule, readModuleRelations } from "./model-module.js";
 import { openFgaHttp } from "./openfga-http.js";
+import { createRefusalWindow, recordRefusal } from "./refusal.js";
+import type { RefusalCounter } from "./refusal.js";
 import type { AuthzSettingsType } from "./settings.js";
 
 export interface AuthzOptions {
@@ -24,11 +29,26 @@ export interface AuthzOptions {
   readonly serviceDir?: string;
   /** The module's text, when the image does not carry the file. Takes the place of reading `model`. */
   readonly modelSource?: string;
+  /** Clock and counter of the refusal window, for tests. */
+  readonly refusals?: { readonly now?: () => number; readonly counter?: RefusalCounter };
+}
+
+/** What the service passes into `events({...})`: the audit types `authz()` writes. */
+export interface AuthzEventsOptions {
+  readonly audits: readonly RefusalAuditType[];
 }
 
 /** What `authz()` returns. `declaration` goes to `defineService({ authz })`. */
 export interface Authz extends Checks {
   readonly declaration: AuthzInput;
+  /** Spread into `events({...})`: declares `<svc>.audit.refusal.v1` (D-11). */
+  readonly eventsOptions: AuthzEventsOptions;
+  /**
+   * The service's database, built with the events extension that took `eventsOptions`. `require` writes its refusal
+   * audit through it; a refusal before this is called is an error.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  useDb(db: Db<any>): void;
 }
 
 /**
@@ -46,8 +66,28 @@ export function authz(options: AuthzOptions): Authz {
     throw new Error(`${options.service}: authz() found ${problems.length} problem(s) with the model module:\n- ${problems.join("\n- ")}`);
   }
   const http = openFgaHttp({ outbound: options.outbound, storeId: options.settings.storeId, modelId: options.settings.modelId, key: options.key });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let db: Db<any> | undefined;
+  const window = createRefusalWindow({ service: options.service, ...options.refusals });
+  const checks = createChecks(http, options.relations, async (refused) => {
+    if (db === undefined) throw new Error(`${options.service}: authz.require refused a check before authz.useDb(db) was called, so the refusal cannot be audited`);
+    const tenant = (refused.ctx as { caller?: { tenant?: unknown } }).caller?.tenant;
+    // No tenant means no verified caller and no record to attribute it to: refused without an audit.
+    if (typeof tenant !== "string" || tenant === "") return;
+    if (!window.take(refused.actor, refused.relation, refused.object)) return;
+    try {
+      await recordRefusal({ db, ctx: refused.ctx, action: refused.relation, object: refused.object, reason: refused.reason });
+    } catch (error) {
+      window.forget(refused.actor, refused.relation, refused.object);
+      throw error;
+    }
+  });
   return {
-    ...createChecks(http, options.relations),
+    ...checks,
     declaration: { calls: ["permissions"], model: options.model, relations: structuredClone(options.relations) },
+    eventsOptions: { audits: [refusalAuditType(options.service)] },
+    useDb(d) {
+      db = d;
+    },
   };
 }

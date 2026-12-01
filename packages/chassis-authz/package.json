@@ -27,6 +27,7 @@
     "test": "tsc -p tsconfig.json && tsc -p tsconfig.test.json && vitest run"
   },
   "dependencies": {
+    "@opentelemetry/api": "catalog:",
     "@outer-pale/chassis-core": "workspace:*",
     "@outer-pale/chassis-db": "workspace:*",
     "@outer-pale/chassis-events": "workspace:*",
@@ -38,6 +39,7 @@
     "@microsoft/api-extractor": "catalog:",
     "@outer-pale/chassis-testing": "workspace:*",
     "@outer-pale/chassis-tsconfig": "workspace:*",
+    "@platformatic/kafka": "catalog:",
     "@types/node": "catalog:",
     "publint": "catalog:",
     "typescript": "catalog:",

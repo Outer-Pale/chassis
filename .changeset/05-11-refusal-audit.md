@@ -1,0 +1,6 @@
+---
+"@outer-pale/chassis-authz": patch
+"@outer-pale/chassis-events": patch
+---
+
+chassis-authz: `authz.require(ctx, relation, object)` answers a refused check with a 403 `forbidden` Problem. The first refusal of an (actor, action, object) in a minute writes one `<svc>.audit.refusal.v1` record (payload `action`, `object`, `reason`) through `trx.audit`, in its own short `db.tx` with a fresh context, before the 403 is thrown: it is not rolled back with the handler's transaction and an idempotent request does not refuse it as a second transaction. Later refusals in the window add 1 to the `chassis.authz.refusals` counter (attributes `action`, `service`). In a message handler the 403 also carries `Symbol.for("chassis.finalRefusal")`, so the live consumer loop records the message as handled, not parked and not reported. `authz()` now returns `eventsOptions` (spread into `events({...})`, declaring the refusal audit type) and `useDb(db)` (the database `require` audits through). New exports `REFUSAL_ACTION`, `RefusalAuditSchema`, `refusalAuditType`, `REFUSAL_WINDOW_MS`, `REFUSALS_COUNTER`. chassis-events exports `messageContext(envelope)`, so a handler can pass its record's context to `require`.

@@ -5,6 +5,7 @@
 ```ts
 
 import type { AuthzInput } from '@outer-pale/chassis-core';
+import type { Db } from '@outer-pale/chassis-db';
 import type { Outbound } from '@outer-pale/chassis-core';
 import type { Static } from 'typebox';
 import Type from 'typebox';
@@ -13,10 +14,18 @@ import Type from 'typebox';
 export interface Authz extends Checks {
     // (undocumented)
     readonly declaration: AuthzInput;
+    readonly eventsOptions: AuthzEventsOptions;
+    useDb(db: Db<any>): void;
 }
 
 // @public
 export function authz(options: AuthzOptions): Authz;
+
+// @public
+export interface AuthzEventsOptions {
+    // (undocumented)
+    readonly audits: readonly RefusalAuditType[];
+}
 
 // @public (undocumented)
 export interface AuthzOptions {
@@ -24,6 +33,10 @@ export interface AuthzOptions {
     readonly model: string;
     readonly modelSource?: string;
     readonly outbound: Outbound;
+    readonly refusals?: {
+        readonly now?: () => number;
+        readonly counter?: RefusalCounter;
+    };
     readonly relations: AuthzInput["relations"];
     readonly service: string;
     readonly serviceDir?: string;
@@ -47,6 +60,7 @@ export interface Checks {
     // (undocumented)
     can(ctx: object, relation: string, object: ObjectRef): Promise<boolean>;
     markWrite(ctx: object): void;
+    require(ctx: object, relation: string, object: ObjectRef): Promise<void>;
     // (undocumented)
     which(ctx: object, relation: string, type: string): Promise<string[]>;
 }
@@ -63,6 +77,46 @@ export interface ObjectRef {
 
 // @public
 export const OPENFGA_KEY_SECRET = "openfga-key";
+
+// @public
+export const REFUSAL_ACTION = "refusal";
+
+// @public
+export const REFUSAL_WINDOW_MS = 60000;
+
+// @public
+export const RefusalAuditSchema: Type.TObject<{
+    action: Type.TString;
+    object: Type.TString;
+    reason: Type.TString;
+}>;
+
+// @public
+export interface RefusalAuditType {
+    // (undocumented)
+    readonly major: number;
+    // (undocumented)
+    readonly rev: number;
+    // (undocumented)
+    readonly schema: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly type: string;
+}
+
+// @public
+export function refusalAuditType(service: string): RefusalAuditType;
+
+// @public
+export interface RefusalCounter {
+    // (undocumented)
+    add(value: number, attributes: Record<string, string>): void;
+}
+
+// @public
+export type RefusalReason = "denied" | "other-tenant" | "no-subject";
+
+// @public
+export const REFUSALS_COUNTER = "chassis.authz.refusals";
 
 // (No @packageDocumentation comment for this package)
 
