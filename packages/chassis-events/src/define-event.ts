@@ -31,6 +31,24 @@ export interface DefinedEvent {
 
 const DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema";
 
+/** A compiled payload schema: its JSON form (with `$schema` set to 2020-12) and a checker. Internal to the package. */
+export function compilePayloadSchema(schema: TSchema | Readonly<Record<string, unknown>>): {
+  schema: Readonly<Record<string, unknown>>;
+  problems(payload: unknown): string[];
+} {
+  // A TypeBox schema is plain JSON Schema once its symbol keys are dropped.
+  const json = { $schema: DRAFT_2020_12, ...(JSON.parse(JSON.stringify(schema)) as Record<string, unknown>) };
+  const check = Schema.Compile(json);
+  return {
+    schema: json,
+    problems(payload) {
+      const [ok, errors] = check.Errors(payload);
+      if (ok) return [];
+      return errors.map((e) => `${e.instancePath === "" ? "/" : e.instancePath}: ${e.message}`);
+    },
+  };
+}
+
 /** Declare one event type. Throws when the type is not an event type of the named aggregate and major version. */
 export function defineEvent(definition: EventDefinition): DefinedEvent {
   const parsed = parseType(definition.type);
@@ -42,20 +60,14 @@ export function defineEvent(definition: EventDefinition): DefinedEvent {
     throw new Error(`event type "${definition.type}" ends in v${parsed.major}, but major is ${definition.major}`);
   }
   if (!Number.isInteger(definition.rev) || definition.rev < 1) throw new Error(`rev must be an integer of 1 or more, got ${definition.rev}`);
-  // A TypeBox schema is plain JSON Schema once its symbol keys are dropped.
-  const json = { $schema: DRAFT_2020_12, ...(JSON.parse(JSON.stringify(definition.schema)) as Record<string, unknown>) };
-  const check = Schema.Compile(json);
+  const compiled = compilePayloadSchema(definition.schema);
   return {
     type: definition.type,
     aggregate: definition.aggregate,
     kind: definition.kind,
     major: definition.major,
     rev: definition.rev,
-    schema: json,
-    problems(payload) {
-      const [ok, errors] = check.Errors(payload);
-      if (ok) return [];
-      return errors.map((e) => `${e.instancePath === "" ? "/" : e.instancePath}: ${e.message}`);
-    },
+    schema: compiled.schema,
+    problems: compiled.problems,
   };
 }
