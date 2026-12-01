@@ -1,5 +1,6 @@
 import { reportException, type ChassisLogger } from "@outer-pale/chassis-core";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { deadlineSpent } from "./deadline.js";
 import { Problem, ProblemException, problem } from "./problem.js";
 
 const CODES: Readonly<Record<number, string>> = {
@@ -37,6 +38,8 @@ function send(request: FastifyRequest, reply: FastifyReply, body: Problem): Fast
 export function chassisErrorHandler(logger: ChassisLogger) {
   return (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply): FastifyReply => {
     if (error instanceof ProblemException) return send(request, reply, error.problem);
+    // A handler that failed because its time budget ran out is a 504, not a fault: no report.
+    if (deadlineSpent(request)) return send(request, reply, problem("deadline-exceeded", 504, { retryable: false }));
 
     const fe = error as FastifyError;
     if (Array.isArray(fe.validation)) {
