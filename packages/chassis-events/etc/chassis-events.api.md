@@ -5,6 +5,7 @@
 ```ts
 
 import type { ChangeResult } from '@outer-pale/chassis-db';
+import type { ChassisLogger } from '@outer-pale/chassis-core';
 import type { Db } from '@outer-pale/chassis-db';
 import type { DeleteResult } from '@outer-pale/chassis-db';
 import type { EventsInput } from '@outer-pale/chassis-core';
@@ -144,6 +145,10 @@ export const EVENT_CODES: Readonly<{
     readonly undeclaredCommandSender: "chassis.events.undeclared_command_sender";
     readonly commandTargetMismatch: "chassis.events.command_target_mismatch";
     readonly unknownTypeSkipped: "chassis.events.unknown_type_skipped";
+    readonly parked: "chassis.events.parked";
+    readonly unknownCommandParked: "chassis.events.unknown_command_parked";
+    readonly schemaInvalidParked: "chassis.events.schema_invalid_parked";
+    readonly parkingFailed: "chassis.events.parking_failed";
 }>;
 
 // @public (undocumented)
@@ -339,6 +344,7 @@ export interface SubscribeOptions {
     // (undocumented)
     logger?: LoopLogger;
     platformIndex?: PlatformIndex;
+    reportLogger?: ChassisLogger;
     retryDelayMs?: number;
     subscriber: string;
     // (undocumented)

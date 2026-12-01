@@ -1,6 +1,8 @@
 import { Consumer, MessagesStreamModes } from "@platformatic/kafka";
-import type { PlatformIndex } from "@outer-pale/chassis-core";
+import { reportException } from "@outer-pale/chassis-core";
+import type { ChassisLogger, PlatformIndex } from "@outer-pale/chassis-core";
 import type { Db } from "@outer-pale/chassis-db";
+import type { Envelope } from "../envelope.js";
 import { kafkaOptions } from "../kafka.js";
 import { parseTopic } from "./checks.js";
 import { StoppedError, handleRecord, handlerKey } from "./loop.js";
@@ -33,6 +35,11 @@ export interface SubscribeOptions {
   platformIndex?: PlatformIndex;
   kafka: SubscribeKafka;
   logger?: LoopLogger;
+  /**
+   * Where the one exception report of a first park goes (chassis-core reporter, context kind `message`). Without it a
+   * parked record is only logged with its `chassis.events.*` code.
+   */
+  reportLogger?: ChassisLogger;
   /** How long a failing record waits before it is tried again. Default 1000 ms. */
   retryDelayMs?: number;
 }
@@ -51,6 +58,11 @@ export interface SubscribeTestHooks {
   onAfterDbCommit?: (position: RecordPosition) => void | Promise<void>;
   sleep?: (ms: number) => Promise<boolean>;
   onStep?: (step: LoopStep) => void;
+  /** Consumer group timings, so a test can hold a record for longer than the session timeout in seconds, not minutes. */
+  sessionTimeoutMs?: number;
+  heartbeatIntervalMs?: number;
+  /** Called once with the Kafka consumer, for its `consumer:heartbeat:end` and `consumer:group:*` events. */
+  onConsumer?: (consumer: Consumer) => void;
 }
 
 /** Checks the options and compiles the handlers' schemas. Throws on anything that could never work. */
@@ -101,6 +113,8 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
       ? { clientId, bootstrapBrokers: options.kafka.brokers }
       : kafkaOptions({ brokers: options.kafka.brokers, username: options.kafka.username, password: options.kafka.password ?? "", clientId });
   const consumer = new Consumer({ ...connection, groupId: options.subscriber });
+  hooks.onConsumer?.(consumer);
+  const reportLogger = options.reportLogger;
 
   let stopping = false;
   let wake: (() => void) | undefined;
@@ -134,6 +148,12 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
             logger,
             sleep,
             retryDelayMs: options.retryDelayMs ?? 1000,
+            ...(reportLogger === undefined
+              ? {}
+              : {
+                  report: (error: unknown, event: string, envelope: Envelope): void =>
+                    reportException(reportLogger, error, { event, contextKind: "message", tenant: envelope.tenantid, correlationId: envelope.correlationid }),
+                }),
             isStopping: () => stopping,
             ...(hooks.onAfterDbCommit === undefined ? {} : { onAfterDbCommit: hooks.onAfterDbCommit }),
           },
@@ -162,8 +182,8 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
         mode: MessagesStreamModes.COMMITTED,
         fallbackMode: "earliest",
         topics: options.topics,
-        sessionTimeout: 30_000,
-        heartbeatInterval: 3_000,
+        sessionTimeout: hooks.sessionTimeoutMs ?? 30_000,
+        heartbeatInterval: hooks.heartbeatIntervalMs ?? 3_000,
       });
       void run();
     },

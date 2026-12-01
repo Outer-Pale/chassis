@@ -15,4 +15,15 @@ Drop and skip lines carry ids and codes only: `subscriber`, `topic`, `partition`
 
 Dropped and skipped records delete their `chassis_delivery` row and commit the offset. Neither writes an inbox row or a parked row.
 
-Not codes, and held rather than dropped: a payload that fails the schema check (step 1c) and a command type with no handler. Both are retried in place and logged as errors until 04-18 turns them into parking; 04-18 adds the parking codes to this file.
+## Parking codes
+
+A record that cannot be handled right now is parked per key (design checkpoint 4.2, steps 2 and 4), not held. Parking writes one `chassis_parked` row (never an inbox row), deletes the delivery row and lets the offset move on, so other keys keep flowing; later records of a parked key are appended behind it, in order, without the handler. Parking lines carry the same ids as drop lines plus `reason`; never the payload. Each first park also writes one exception report through the chassis-core reporter (context kind `message`) when `reportLogger` is given; a record appended behind another is not a new failure and has no report.
+
+| Code | Step | Outcome | Meaning |
+|------|------|---------|---------|
+| `chassis.events.parked` | 2, 4 | parked | The handler failed (`reason: handler-failed`), the record reached its third delivery with no outcome (`third-delivery`, the handler is not run, P-8), or the key already had a parked record (`behind`). |
+| `chassis.events.unknown_command_parked` | 1b | parked | A command type on `cmd.<me>` with no handler. Parked at once; an unknown event or audit type is skipped instead. |
+| `chassis.events.schema_invalid_parked` | 1c | parked | The payload is not valid JSON or fails the highest installed revision of its major. |
+| `chassis.events.parking_failed` | 4 | held | Writing the parked row failed (logged at error level). The loop holds the record, commits no offset and retries with a growing wait (`retryDelayMs`, doubling to 32 times that, at most 30 s) until it works. Nothing past the record is read, so nothing is lost or reordered. |
+
+The delivery count is taken once per delivery from Kafka. A retry in place after a database error is the same delivery, so a healthy record is not pushed toward its third delivery by an outage. A handler error that is really a database outage is parked like any other handler error until plan 04-34 adds retries before parking.
