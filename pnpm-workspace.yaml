@@ -14,7 +14,11 @@ allowBuilds: {}
 catalog:
   "@arethetypeswrong/cli": ^0.18.5
   "@microsoft/api-extractor": ^7.60.2
+  "@types/node": ^26.0.0
   eslint: ^10.16.0
   publint: ^0.3.25
+  typebox: ^1.4.7
   typescript: ^5.9.0
   typescript-eslint: ^8.74.0
+  vitest: ^5.1.2
+  yaml: ^2.9.0

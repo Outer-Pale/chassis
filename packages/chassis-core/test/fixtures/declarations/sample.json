@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "service": { "name": "sample", "chassisVersion": "0.1.0" },
+  "http": {
+    "port": 8080,
+    "routes": [
+      {
+        "method": "GET",
+        "path": "/v1/examples/{id}",
+        "timeoutMs": 15000,
+        "auth": "internal",
+        "callers": "person",
+        "public": false,
+        "idempotent": true
+      }
+    ]
+  },
+  "uses": [],
+  "secrets": [],
+  "calls": []
+}

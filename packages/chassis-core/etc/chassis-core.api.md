@@ -4,8 +4,94 @@
 
 ```ts
 
+import { Static } from 'typebox';
+import type { TObject } from 'typebox';
+import Type from 'typebox';
+
 // @public
 export const chassisVersion = "0.0.0";
+
+// @public
+export class ConfigError extends Error {
+    constructor(errors: readonly string[]);
+    // (undocumented)
+    readonly errors: readonly string[];
+}
+
+// @public
+export type ConfigSource = {
+    kind: "file";
+} | {
+    kind: "default";
+} | {
+    kind: "override";
+    variable: string;
+};
+
+// @public
+export const DeclarationsV1: Type.TObject<{
+    schemaVersion: Type.TLiteral<1>;
+    service: Type.TObject<{
+        name: Type.TString;
+        chassisVersion: Type.TString;
+    }>;
+    http: Type.TObject<{
+        port: Type.TInteger;
+        routes: Type.TArray<Type.TObject<{
+            method: Type.TUnion<[Type.TLiteral<"GET">, Type.TLiteral<"POST">, Type.TLiteral<"PUT">, Type.TLiteral<"PATCH">, Type.TLiteral<"DELETE">]>;
+            path: Type.TString;
+            timeoutMs: Type.TInteger;
+            auth: Type.TUnion<[Type.TLiteral<"internal">, Type.TLiteral<"none-internal">]>;
+            callers: Type.TUnion<[Type.TLiteral<"person">, Type.TLiteral<"service">, Type.TLiteral<"both">]>;
+            public: Type.TLiteral<false>;
+            idempotent: Type.TBoolean;
+        }>>;
+    }>;
+    uses: Type.TArray<Type.TString>;
+    secrets: Type.TArray<Type.TString>;
+    calls: Type.TArray<Type.TUnknown>;
+}>;
+
+// @public
+export type DeclarationsV1 = Static<typeof DeclarationsV1>;
+
+// @public
+export function describeConfig<S extends TObject>(config: LoadedConfig<S>): string[];
+
+// @public
+export interface ExitHooks {
+    // (undocumented)
+    exit(code: number): never;
+    // (undocumented)
+    write(line: string): void;
+}
+
+// @public
+export function loadConfig<S extends TObject>(opts: LoadConfigOptions<S>): LoadedConfig<S>;
+
+// @public
+export interface LoadConfigOptions<S extends TObject> {
+    // (undocumented)
+    env: Readonly<Record<string, string | undefined>>;
+    file: string;
+    // (undocumented)
+    schema: S;
+    secrets?: readonly string[];
+    secretsRoot?: string;
+}
+
+// @public
+export function loadConfigOrExit<S extends TObject>(opts: LoadConfigOptions<S>, hooks?: ExitHooks): LoadedConfig<S>;
+
+// @public
+export interface LoadedConfig<S extends TObject> {
+    // (undocumented)
+    secret(name: string): string;
+    readonly secretNames: readonly string[];
+    // (undocumented)
+    readonly settings: Static<S>;
+    readonly sources: Readonly<Record<string, ConfigSource>>;
+}
 
 // (No @packageDocumentation comment for this package)
 
