@@ -1,5 +1,6 @@
-import { MESSAGE_CONTEXT } from "@outer-pale/chassis-events";
+import { FINAL_REFUSAL, MESSAGE_CONTEXT } from "@outer-pale/chassis-events";
 import type { MessageContext } from "@outer-pale/chassis-events";
+import { ProblemException, problem } from "@outer-pale/chassis-http";
 import type { Consistency, OpenFgaHttp } from "./openfga-http.js";
 import { tupleFits } from "./openfga-http.js";
 
@@ -57,6 +58,12 @@ export interface Checks {
   can(ctx: object, relation: string, object: ObjectRef): Promise<boolean>;
   allowed(ctx: object, relation: string, objects: readonly ObjectRef[]): Promise<Map<string, boolean>>;
   which(ctx: object, relation: string, type: string): Promise<string[]>;
+  /**
+   * `can`, refusing with a 403 `forbidden` Problem. A refusal is audited first (once per actor, action and object per
+   * minute, R-12); in a message handler the error also carries `Symbol.for("chassis.finalRefusal")`, so the record is
+   * dropped as handled, not parked (D-11).
+   */
+  require(ctx: object, relation: string, object: ObjectRef): Promise<void>;
   /** Called by grant and revoke after they change a relationship in this request: later checks read at higher consistency and earlier answers are forgotten. */
   markWrite(ctx: object): void;
 }
@@ -66,7 +73,34 @@ export interface Checks {
  * is a programmer error and throws. Each request's answers are remembered for that request only. The three denials that
  * make no call are: another tenant's object, a message actor that is not a person, and a request with no verified caller.
  */
-export function createChecks(http: OpenFgaHttp, relations: readonly DeclaredRelation[]): Checks {
+/** Why a check was refused, as the refusal audit records it. */
+export type RefusalReason = "denied" | "other-tenant" | "no-subject";
+
+/** A refused check, handed to the refusal audit before the 403 is thrown. */
+export interface Refused {
+  readonly ctx: object;
+  /** The window key's actor: the check's subject, else the message actor, else none. */
+  readonly actor: string;
+  readonly relation: string;
+  /** `<type>:<id>`. */
+  readonly object: string;
+  readonly reason: RefusalReason;
+}
+
+function actorOf(ctx: object): string {
+  const subject = subjectOf(ctx);
+  if (subject !== undefined) return subject.user;
+  const message = (ctx as Record<symbol, unknown>)[MESSAGE_CONTEXT] as MessageContext | undefined;
+  return message === undefined ? "none" : `${message.actor.type}:${message.actor.id}`;
+}
+
+function reasonOf(ctx: object, object: ObjectRef): RefusalReason {
+  const subject = subjectOf(ctx);
+  if (subject === undefined) return "no-subject";
+  return object.tenant === subject.tenant ? "denied" : "other-tenant";
+}
+
+export function createChecks(http: OpenFgaHttp, relations: readonly DeclaredRelation[], onRefused: (refused: Refused) => Promise<void> = async () => {}): Checks {
   const declared = new Map(relations.map((r) => [`${r.type}#${r.relation}`, r]));
   const memo = new WeakMap<object, Map<string, Promise<boolean>>>();
   const written = new WeakSet<object>();
@@ -79,7 +113,7 @@ export function createChecks(http: OpenFgaHttp, relations: readonly DeclaredRela
   const consistency = (ctx: object, d: DeclaredRelation): Consistency =>
     d.sensitive || written.has(ctx) ? "HIGHER_CONSISTENCY" : "MINIMIZE_LATENCY";
 
-  return {
+  const checks: Checks = {
     markWrite(ctx) {
       written.add(ctx);
       memo.delete(ctx);
@@ -104,6 +138,14 @@ export function createChecks(http: OpenFgaHttp, relations: readonly DeclaredRela
       // A failed check is never remembered: the next ask tries again.
       pending.catch(() => forRequest.delete(key));
       return pending;
+    },
+
+    async require(ctx, relation, object) {
+      if (await checks.can(ctx, relation, object)) return;
+      await onRefused({ ctx, actor: actorOf(ctx), relation, object: `${object.type}:${object.id}`, reason: reasonOf(ctx, object) });
+      const refusal = new ProblemException(problem("forbidden", 403));
+      if ((ctx as Record<symbol, unknown>)[MESSAGE_CONTEXT] !== undefined) Object.assign(refusal, { [FINAL_REFUSAL]: true });
+      throw refusal;
     },
 
     async allowed(ctx, relation, objects) {
@@ -139,4 +181,5 @@ export function createChecks(http: OpenFgaHttp, relations: readonly DeclaredRela
       return objects.map((o) => o.slice(type.length + 1));
     },
   };
+  return checks;
 }

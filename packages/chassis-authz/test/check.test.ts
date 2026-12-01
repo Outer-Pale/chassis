@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { createOutbound } from "@outer-pale/chassis-core";
-import { MESSAGE_CONTEXT } from "@outer-pale/chassis-events";
+import { MESSAGE_CONTEXT, events } from "@outer-pale/chassis-events";
 import { authz } from "../src/index.js";
 import { openFgaHttp } from "../src/openfga-http.js";
 import { KEY, MODEL, MODULE, RELATIONS, STORE, obj, problemOf, request, rig } from "./rig.js";
@@ -164,5 +164,96 @@ describe("check: rules", () => {
     const t = { user: "user:P", relation: "can_read", object: "sample_example:9" };
     await http.write({ writes: [t], deletes: [t] }, 1_000);
     expect(body(r)).toMatchObject({ writes: { on_duplicate: "ignore" }, deletes: { on_missing: "ignore" } });
+  });
+});
+
+describe("require (stub database)", () => {
+  /** A `db.tx` stand-in: records each context and hands the callback a trx with `audit`. */
+  function stubDb() {
+    const txs: { ctx: Record<string | symbol, unknown>; audits: unknown[][] }[] = [];
+    const db = {
+      tx: async (ctx: Record<string | symbol, unknown>, fn: (trx: unknown) => Promise<unknown>) => {
+        const entry = { ctx, audits: [] as unknown[][] };
+        txs.push(entry);
+        return fn({ audit: async (...args: unknown[]) => void entry.audits.push(args) });
+      },
+    };
+    return { db: db as never, txs };
+  }
+
+  it("require-allowed: returns and writes nothing", async () => {
+    const r = await make({ tuples: [["user:P", "can_read", "sample_example:1"]] });
+    const s = stubDb();
+    r.authz.useDb(s.db);
+    await r.authz.require(request(), "can_read", obj("1"));
+    expect(s.txs).toHaveLength(0);
+  });
+
+  it("require-403: a refusal is audited in a fresh context, then answers 403 forbidden", async () => {
+    const r = await make();
+    const s = stubDb();
+    r.authz.useDb(s.db);
+    const hooks = Symbol.for("chassis.tx.hooks");
+    const deadline = Symbol.for("chassis.deadline");
+    const req = request("P", "t1", { id: "req-1", correlationId: "corr-1", [hooks]: { used: true }, [deadline]: Date.now() + 1_000 });
+    const err = await r.authz.require(req, "can_read", obj("1")).catch((e: unknown) => e);
+    expect(await problemOf(Promise.reject(err))).toMatchObject({ status: 403, code: "forbidden" });
+    expect((err as Record<symbol, unknown>)[Symbol.for("chassis.finalRefusal")]).toBeUndefined();
+    expect(s.txs).toHaveLength(1);
+    const ctx = s.txs[0]!.ctx;
+    expect(ctx).not.toBe(req);
+    expect(ctx[hooks]).toBeUndefined();
+    expect(ctx[deadline]).toBe((req as Record<symbol, unknown>)[deadline]);
+    expect(ctx).toMatchObject({ caller: { sub: "P", tenant: "t1" }, id: "req-1", correlationId: "corr-1" });
+    expect(s.txs[0]!.audits).toEqual([["refusal", 1, { action: "can_read", object: "sample_example:1", reason: "denied" }]]);
+  });
+
+  it("require-reason: another tenant's object is recorded as other-tenant", async () => {
+    const r = await make();
+    const s = stubDb();
+    r.authz.useDb(s.db);
+    await r.authz.require(request(), "can_read", obj("1", "t2")).catch(() => undefined);
+    expect(s.txs[0]!.audits[0]![2]).toMatchObject({ reason: "other-tenant" });
+  });
+
+  it("require-message: a refusal in a message handler is final and audited with the record's context", async () => {
+    const r = await make();
+    const s = stubDb();
+    r.authz.useDb(s.db);
+    const message = { id: "e1", correlationId: "c1", actor: { type: "app_user", id: "P" } };
+    const ctx = { caller: { tenant: "t1" }, [MESSAGE_CONTEXT]: message };
+    const err = await r.authz.require(ctx, "can_read", obj("1")).catch((e: unknown) => e);
+    expect((err as Record<symbol, unknown>)[Symbol.for("chassis.finalRefusal")]).toBe(true);
+    expect(await problemOf(Promise.reject(err))).toMatchObject({ status: 403 });
+    expect(s.txs[0]!.ctx[MESSAGE_CONTEXT]).toBe(message);
+  });
+
+  it("require-window: a second refusal of the same triple writes nothing", async () => {
+    const r = await make();
+    const s = stubDb();
+    r.authz.useDb(s.db);
+    await r.authz.require(request(), "can_read", obj("1")).catch(() => undefined);
+    await r.authz.require(request(), "can_read", obj("1")).catch(() => undefined);
+    expect(s.txs).toHaveLength(1);
+  });
+
+  it("require-no-db: a refusal before useDb is an error, not a silent 403", async () => {
+    const r = await make();
+    await expect(r.authz.require(request(), "can_read", obj("1"))).rejects.toThrow(/useDb/);
+  });
+
+  it("eventsOptions: declares <svc>.audit.refusal.v1 with action, object and reason", async () => {
+    const r = await make();
+    expect(r.authz.eventsOptions.audits).toHaveLength(1);
+    expect(r.authz.eventsOptions.audits[0]).toMatchObject({
+      type: "sample.audit.refusal.v1",
+      major: 1,
+      rev: 1,
+      schema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", required: ["action", "object", "reason"] },
+    });
+    expect(r.authz.eventsOptions.audits[0]!.schema).not.toHaveProperty("additionalProperties");
+    // events(...) takes the fragment next to the discard type it declares itself.
+    const ev = events({ service: "sample", schemaBase: "https://schemas.example.test", aggregates: ["example"], types: [], ...r.authz.eventsOptions });
+    expect(ev.declaration.audits?.map((a) => a.type).sort()).toEqual(["sample.audit.discard.v1", "sample.audit.refusal.v1"]);
   });
 });

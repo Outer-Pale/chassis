@@ -281,6 +281,9 @@ importers:
 
   packages/chassis-authz:
     dependencies:
+      '@opentelemetry/api':
+        specifier: 'catalog:'
+        version: 1.10.0
       '@outer-pale/chassis-core':
         specifier: workspace:*
         version: link:../chassis-core
@@ -309,6 +312,9 @@ importers:
       '@outer-pale/chassis-tsconfig':
         specifier: workspace:*
         version: link:../chassis-tsconfig
+      '@platformatic/kafka':
+        specifier: 'catalog:'
+        version: 2.19.0(supports-color@8.1.1)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11

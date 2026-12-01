@@ -351,6 +351,9 @@ export interface MessageContext {
 }
 
 // @public
+export function messageContext(envelope: Envelope): RecordContext;
+
+// @public
 export class NoActorError extends Error {
     constructor();
 }
@@ -427,6 +430,16 @@ export type ReadHeadersResult = {
     missing: string[];
     invalid: string[];
 };
+
+// @public
+export interface RecordContext {
+    // (undocumented)
+    readonly [MESSAGE_CONTEXT]: MessageContext;
+    // (undocumented)
+    readonly caller: {
+        readonly tenant: string;
+    };
+}
 
 // @public
 export function redrive(options: RedriveOptions): Promise<RedriveResult>;
