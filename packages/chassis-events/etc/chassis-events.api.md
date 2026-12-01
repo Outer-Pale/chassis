@@ -187,6 +187,7 @@ export const EVENT_CODES: Readonly<{
     readonly schemaInvalidParked: "chassis.events.schema_invalid_parked";
     readonly parkingFailed: "chassis.events.parking_failed";
     readonly parkedExhausted: "chassis.events.parked_exhausted";
+    readonly finalRefusal: "chassis.events.final_refusal";
 }>;
 
 // @public (undocumented)
@@ -277,6 +278,9 @@ export function eventTopic(service: string, aggregate: string): string;
 export function eventType(service: string, aggregate: string, verb: string, majorVersion: number): string;
 
 // @public
+export const FINAL_REFUSAL: unique symbol;
+
+// @public
 export type Handler = (trx: Trx, message: ConsumedMessage) => Promise<void>;
 
 // @public
@@ -316,6 +320,9 @@ export class InvalidEventPayloadError extends Error {
 }
 
 // @public
+export function isFinalRefusal(error: unknown): boolean;
+
+// @public
 export const KAFKA_BROKERS: string[];
 
 // @public
@@ -352,6 +359,9 @@ export class NoActorError extends Error {
 export class NotAResultOfThisTransactionError extends Error {
     constructor();
 }
+
+// @public
+export const ON_BEHALF_OF: unique symbol;
 
 // @public
 export type OutsideCommit = (connection?: SessionClient, options?: {

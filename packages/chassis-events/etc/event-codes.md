@@ -13,6 +13,8 @@ Drop and skip lines carry ids and codes only: `subscriber`, `topic`, `partition`
 | `chassis.events.command_target_mismatch` | 1a | dropped | On `cmd.<me>`, the `ce_type` names another target. |
 | `chassis.events.unknown_type_skipped` | 1b | skipped | An event or audit type (or major) this subscriber has no handler for. The delivery row is deleted, no inbox row is written, nothing is parked, and the offset is committed. |
 
+| `chassis.events.final_refusal` | 4 | handled | The handler threw an error carrying `Symbol.for("chassis.finalRefusal")` (exported as `FINAL_REFUSAL`; `isFinalRefusal`). The handler's transaction rolls back; the inbox row and delivery clean-up commit in a fresh one. Nothing is parked and no exception report is made. Only a marked error is final: any other error parks. |
+
 Dropped and skipped records delete their `chassis_delivery` row and commit the offset. Neither writes an inbox row or a parked row.
 
 ## Parking codes

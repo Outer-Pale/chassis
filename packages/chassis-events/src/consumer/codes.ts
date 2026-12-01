@@ -25,6 +25,8 @@ export const EVENT_CODES = Object.freeze({
   parkingFailed: "chassis.events.parking_failed",
   /** Retries of a parked key ran out; it stays parked until redriven (C0024 R-1: the second and last report of the episode). */
   parkedExhausted: "chassis.events.parked_exhausted",
+  /** A handler threw a final refusal (`Symbol.for("chassis.finalRefusal")`): the record is recorded as handled, not parked and not reported (D-11). */
+  finalRefusal: "chassis.events.final_refusal",
 } as const);
 
 export type EventCode = (typeof EVENT_CODES)[keyof typeof EVENT_CODES];

@@ -11,6 +11,7 @@ import type { ParkReason, ParkedRecord } from "./park.js";
 import { messageContext } from "./message-context.js";
 import { parseTopic, senderCheck } from "./checks.js";
 import { EVENT_CODES } from "./codes.js";
+import { isFinalRefusal } from "./final-refusal.js";
 import { finishDelivery, runOutside } from "./outside-tx.js";
 import type { OutsideHandler } from "./outside-tx.js";
 
@@ -239,6 +240,18 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
     // transaction has rolled back and the record is parked in a fresh one.
     if (!handlerStarted) throw error;
     failure = error;
+  }
+
+  // D-11: a marked refusal is final. The handler's transaction has rolled back; the inbox row goes in a fresh one, so a
+  // redelivery is a duplicate. Nothing is parked and nothing is reported. Any other error keeps the park path.
+  if (failure !== undefined && isFinalRefusal(failure)) {
+    await deps.db.tx(messageContext(envelope), async (trx) => {
+      await keyLock(trx, deps.subscriber, partitionKey);
+      await recordHandled(trx, deps.subscriber, envelope.source, envelope.id);
+      await clearDelivery(trx, at);
+    });
+    deps.logger.warn("record refused", { code: EVENT_CODES.finalRefusal, ...ids });
+    return "dropped";
   }
 
   if (typeof outcome === "object" && outcome.kind === "outside") {

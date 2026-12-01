@@ -30,7 +30,8 @@ export {
   type EventsTrx,
   type EventsTrxExtras,
 } from "./events.js";
-export { MESSAGE_CONTEXT, NoActorError, envelopeFromContext, type ContextColumns, type MessageContext } from "./context.js";
+export { FINAL_REFUSAL, isFinalRefusal } from "./consumer/final-refusal.js";
+export { MESSAGE_CONTEXT, ON_BEHALF_OF, NoActorError, envelopeFromContext, type ContextColumns, type MessageContext } from "./context.js";
 export { DISCARD_ACTION, DiscardAuditSchema } from "./audit-types.js";
 export { subscribe } from "./consumer/subscribe.js";
 export { EVENT_CODES, type EventCode } from "./consumer/codes.js";
