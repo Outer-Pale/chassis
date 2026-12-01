@@ -22,7 +22,7 @@ export interface ChassisLoggerOptions {
 }
 
 // @public
-export const chassisVersion = "0.1.0";
+export const chassisVersion: string;
 
 // @public
 export class ConfigError extends Error {
