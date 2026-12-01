@@ -216,8 +216,6 @@ export interface TrxExtras {
 // @public
 export interface TxContext {
     // (undocumented)
-    readonly [key: symbol]: unknown;
-    // (undocumented)
     readonly caller?: {
         readonly tenant?: string | undefined;
     } | undefined;

@@ -29,7 +29,6 @@ export type Trx<DB = unknown> = Transaction<DB> & TrxExtras;
  */
 export interface TxContext {
   readonly caller?: { readonly tenant?: string | undefined } | undefined;
-  readonly [key: symbol]: unknown;
 }
 
 /** Thrown before any connection is taken when the context has no tenant. */
@@ -68,9 +67,9 @@ export function makeTx<DB>(kysely: Kysely<DB>, defaultTimeoutMs: number): TxFn<D
   return async (ctx, fn) => {
     const tenant = ctx.caller?.tenant;
     if (typeof tenant !== "string" || tenant === "") throw new NoTenantError();
-    const deadline = ctx[DEADLINE];
+    const deadline = (ctx as Record<symbol, unknown>)[DEADLINE];
     const remaining = typeof deadline === "number" ? Math.max(1, Math.floor(deadline - Date.now())) : defaultTimeoutMs;
-    const hooks = ctx[HOOKS] as TxHooks | undefined;
+    const hooks = (ctx as Record<symbol, unknown>)[HOOKS] as TxHooks | undefined;
     if (hooks !== undefined) {
       if (hooks.used === true) throw new SecondTransactionError();
       hooks.used = true;
