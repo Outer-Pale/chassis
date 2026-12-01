@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
-import { DRAIN_DEADLINE_MS } from "@outer-pale/chassis-core";
+import { createLifecycle, DRAIN_DEADLINE_MS } from "@outer-pale/chassis-core";
 
 const main = new URL("./fixtures/svc/main.ts", import.meta.url).pathname;
 const health = new URL("../bin/health.js", import.meta.url).pathname;
@@ -91,5 +91,17 @@ describe("bin/health.js (REQ-3.12)", () => {
     expect(refused.status).not.toBe(0);
     expect(refused.status).not.toBeNull();
     for (const ms of [ok.ms, draining.ms]) expect(ms).toBeLessThan(3000);
+  });
+});
+
+describe("readiness checks", () => {
+  it("are kept in registration order on a lifecycle of their own", async () => {
+    const a = createLifecycle();
+    const b = createLifecycle();
+    a.addReadinessCheck("one", async () => true);
+    a.addReadinessCheck("two", async () => "why");
+    expect(a.readinessChecks().map((c) => c.name)).toEqual(["one", "two"]);
+    expect(await a.readinessChecks()[1]?.check()).toBe("why");
+    expect(b.readinessChecks()).toEqual([]);
   });
 });

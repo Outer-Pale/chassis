@@ -11,3 +11,5 @@ export { MigrationDivergedError, migrate, migrateOptionsFromEnv } from "./migrat
 export type { MigrateEnvOptions, MigrateOptions, MigrateResult } from "./migrate/run.js";
 export { createIdempotencyStore } from "./idempotency.js";
 export type { IdempotencyStore, StoredIdempotency } from "./idempotency.js";
+export { databaseReady } from "./ready.js";
+export type { DatabaseReadyOptions } from "./ready.js";

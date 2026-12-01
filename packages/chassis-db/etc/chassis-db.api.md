@@ -4,7 +4,9 @@
 
 ```ts
 
+import type { Lifecycle } from '@outer-pale/chassis-core';
 import pg from 'pg';
+import type { ReadinessCheck } from '@outer-pale/chassis-core';
 import type { Static } from 'typebox';
 import type { Transaction } from 'kysely';
 import { Type } from 'typebox';
@@ -36,6 +38,10 @@ export function createDb<DB = unknown>(opts: CreateDbOptions): Db<DB>;
 
 // @public
 export interface CreateDbOptions {
+    lifecycle?: Lifecycle;
+    migrations?: {
+        serviceDir: string;
+    };
     onError?: (error: Error) => void;
     password: string;
     role?: "app" | "owner";
@@ -48,6 +54,17 @@ export interface CreateDbOptions {
 export function createIdempotencyStore(db: {
     readonly pool: pg.Pool;
 }): IdempotencyStore;
+
+// @public
+export function databaseReady(db: {
+    readonly pool: pg.Pool;
+}, opts: DatabaseReadyOptions): ReadinessCheck;
+
+// @public
+export interface DatabaseReadyOptions {
+    chassisDir?: string;
+    serviceDir: string;
+}
 
 // @public
 export interface Db<DB = unknown> {

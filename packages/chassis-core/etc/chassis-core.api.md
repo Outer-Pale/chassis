@@ -148,10 +148,15 @@ export interface InstallReporterOptions {
 
 // @public
 export interface Lifecycle {
+    addReadinessCheck(name: string, check: ReadinessCheck): void;
     drainers(): readonly Drainer[];
     // (undocumented)
     readonly draining: boolean;
     markReady(): void;
+    readinessChecks(): readonly {
+        readonly name: string;
+        readonly check: ReadinessCheck;
+    }[];
     // (undocumented)
     readonly ready: boolean;
     // (undocumented)
@@ -188,6 +193,9 @@ export interface LoadedConfig<S extends TObject> {
     readonly settings: Static<S>;
     readonly sources: Readonly<Record<string, ConfigSource>>;
 }
+
+// @public
+export type ReadinessCheck = () => Promise<true | string>;
 
 // @public
 export function registerDrainer(fn: Drainer): void;
