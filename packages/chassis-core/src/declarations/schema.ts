@@ -66,7 +66,7 @@ export const DeclarationsV1 = Type.Object(
 /** The type of a declarations document. */
 export type DeclarationsV1 = Static<typeof DeclarationsV1>;
 
-function sortKeys(value: unknown): unknown {
+export function sortKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortKeys);
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(

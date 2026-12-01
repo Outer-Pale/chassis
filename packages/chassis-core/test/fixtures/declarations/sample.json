@@ -1,21 +1,24 @@
 {
-  "schemaVersion": 1,
-  "service": { "name": "sample", "chassisVersion": "0.1.0" },
+  "calls": [],
   "http": {
     "port": 8080,
     "routes": [
       {
-        "method": "GET",
-        "path": "/v1/examples/{id}",
-        "timeoutMs": 15000,
         "auth": "internal",
         "callers": "person",
+        "idempotent": true,
+        "method": "GET",
+        "path": "/v1/examples/{id}",
         "public": false,
-        "idempotent": true
+        "timeoutMs": 15000
       }
     ]
   },
-  "uses": [],
+  "schemaVersion": 1,
   "secrets": [],
-  "calls": []
+  "service": {
+    "chassisVersion": "0.1.0",
+    "name": "sample"
+  },
+  "uses": []
 }

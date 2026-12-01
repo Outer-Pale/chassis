@@ -5,6 +5,7 @@
   "type": "module",
   "license": "UNLICENSED",
   "files": [
+    "bin",
     "dist",
     "schema"
   ],
@@ -47,5 +48,8 @@
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
+  },
+  "bin": {
+    "chassis": "./bin/chassis.js"
   }
 }
