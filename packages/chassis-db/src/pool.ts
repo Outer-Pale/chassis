@@ -4,6 +4,9 @@ import pg from "pg";
 import { databaseReady } from "./ready.js";
 import { dbName } from "./settings.js";
 import type { DbSettings } from "./settings.js";
+import { makeSession } from "./session.js";
+import type { SessionClient } from "./session.js";
+import type { TxExtension } from "./extensions.js";
 import { makeTx } from "./tx.js";
 import type { TxFn } from "./tx.js";
 
@@ -11,6 +14,8 @@ import type { TxFn } from "./tx.js";
 export interface Db<DB = unknown> {
   /** Run `fn` in one transaction with the caller's tenant and the request's remaining budget set. */
   readonly tx: TxFn<DB>;
+  /** Lend one pooled connection to `fn` for its whole run (session locks); released when `fn` settles, destroyed if it throws. */
+  session<T>(fn: (client: SessionClient) => Promise<T>): Promise<T>;
   /** The underlying pool (for its counts and for tests). */
   readonly pool: pg.Pool;
   /** Close the pool. */
@@ -32,6 +37,8 @@ export interface CreateDbOptions {
   lifecycle?: Lifecycle;
   /** Where the migration files shipped with the service are (`<serviceDir>/migrations`). */
   migrations?: { serviceDir: string };
+  /** Extensions that add methods to every `db.tx` transaction and may veto its commit (D-07). */
+  extensions?: readonly TxExtension[];
 }
 
 /** Build the pool (as `<db>_app`, named after the service) behind Kysely. */
@@ -53,7 +60,8 @@ export function createDb<DB = unknown>(opts: CreateDbOptions): Db<DB> {
   pool.on("error", opts.onError ?? ((e) => process.stderr.write(`chassis-db: idle client error: ${e.message}\n`)));
   const kysely = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   const result: Db<DB> = {
-    tx: makeTx<DB>(kysely, settings.defaultStatementTimeoutMs),
+    tx: makeTx<DB>(kysely, settings.defaultStatementTimeoutMs, opts.extensions),
+    session: makeSession(pool),
     pool,
     destroy: () => kysely.destroy(),
   };

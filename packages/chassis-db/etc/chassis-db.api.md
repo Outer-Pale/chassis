@@ -4,12 +4,26 @@
 
 ```ts
 
+import type { Kysely } from 'kysely';
 import type { Lifecycle } from '@outer-pale/chassis-core';
 import pg from 'pg';
 import type { ReadinessCheck } from '@outer-pale/chassis-core';
 import type { Static } from 'typebox';
 import type { Transaction } from 'kysely';
 import { Type } from 'typebox';
+
+// @public
+export class AdvanceDeleteError extends Error {
+    // (undocumented)
+    readonly [PROBLEM_2]: {
+        readonly status: 500;
+        readonly code: "internal-error";
+    };
+    constructor(aggregate: string, id: string);
+}
+
+// @public
+export function advanceVersion(trx: Kysely<any>, state: TxState, result: ChangeResult | DeleteResult): Promise<ChangeResult>;
 
 // @public
 export type Aggregate = Readonly<AggregateSpec>;
@@ -38,6 +52,7 @@ export function createDb<DB = unknown>(opts: CreateDbOptions): Db<DB>;
 
 // @public
 export interface CreateDbOptions {
+    extensions?: readonly TxExtension[];
     lifecycle?: Lifecycle;
     migrations?: {
         serviceDir: string;
@@ -70,6 +85,7 @@ export interface DatabaseReadyOptions {
 export interface Db<DB = unknown> {
     destroy(): Promise<void>;
     readonly pool: pg.Pool;
+    session<T>(fn: (client: SessionClient) => Promise<T>): Promise<T>;
     readonly tx: TxFn<DB>;
 }
 
@@ -120,6 +136,27 @@ export interface IdempotencyStore {
 export function migrate(opts: MigrateOptions): Promise<MigrateResult>;
 
 // @public
+export function migrateData(options: MigrateDataOptions): Promise<void>;
+
+// @public
+export interface MigrateDataOptions {
+    // (undocumented)
+    readonly aggregate: Aggregate;
+    change(row: MigrateRow): Record<string, unknown> | Promise<Record<string, unknown>>;
+    // (undocumented)
+    readonly db: {
+        readonly tx: TxFn;
+    };
+    readonly event: {
+        readonly type: string;
+        payload(row: MigrateRow): unknown;
+    };
+    select(trx: Trx): Promise<readonly MigrateRow[]>;
+    readonly service: string;
+    readonly tenants: readonly string[];
+}
+
+// @public
 export interface MigrateEnvOptions {
     env?: Readonly<Record<string, string | undefined>>;
     secretsRoot?: string;
@@ -150,6 +187,12 @@ export interface MigrateResult {
         service: string[];
     };
 }
+
+// @public
+export type MigrateRow = Record<string, unknown> & {
+    readonly id: string;
+    readonly version: number | string;
+};
 
 // @public
 export class MigrationDivergedError extends Error {
@@ -192,6 +235,14 @@ export class SecondTransactionError extends Error {
 }
 
 // @public
+export interface SessionClient {
+    // (undocumented)
+    query(text: string, values?: unknown[]): Promise<{
+        rows: unknown[];
+    }>;
+}
+
+// @public
 export interface StoredIdempotency {
     // (undocumented)
     request_hash: string;
@@ -204,12 +255,16 @@ export interface StoredIdempotency {
 }
 
 // @public
+export const SYSTEM_CONTEXT: unique symbol;
+
+// @public
 export type Trx<DB = unknown> = Transaction<DB> & TrxExtras;
 
 // @public
 export interface TrxExtras {
     afterCommit(fn: () => void | Promise<void>): void;
     change(agg: Aggregate, id: string, version: number, fn: () => Record<string, unknown> | Promise<Record<string, unknown>>, options?: ChangeOptions): Promise<ChangeResult>;
+    create(agg: Aggregate, row: Record<string, unknown>, options?: ChangeOptions): Promise<ChangeResult>;
     delete(agg: Aggregate, id: string, version: number, options?: ChangeOptions): Promise<DeleteResult>;
 }
 
@@ -221,8 +276,39 @@ export interface TxContext {
     } | undefined;
 }
 
+// @public
+export interface TxExtension {
+    // (undocumented)
+    attach(trx: Kysely<any>, ctx: TxContext, state: TxState): Record<string, unknown>;
+    // (undocumented)
+    beforeCommit?(trx: Kysely<any>, ctx: TxContext, state: TxState): Promise<void>;
+    // (undocumented)
+    readonly name: string;
+}
+
 // @public (undocumented)
 export type TxFn<DB = unknown> = <T>(ctx: TxContext, fn: (trx: Trx<DB>) => Promise<T>) => Promise<T>;
+
+// @public
+export interface TxResult {
+    readonly aggregate: string;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly op: "create" | "change" | "delete";
+    readonly published: boolean;
+    // (undocumented)
+    readonly table: string;
+    readonly version: number;
+}
+
+// @public
+export interface TxState {
+    markPublished(result: ChangeResult | DeleteResult): void;
+    recordAdvance(from: ChangeResult | DeleteResult, next: ChangeResult): void;
+    resultOf(result: ChangeResult | DeleteResult): TxResult | undefined;
+    readonly results: readonly TxResult[];
+}
 
 // @public
 export class VersionConflictError extends Error {

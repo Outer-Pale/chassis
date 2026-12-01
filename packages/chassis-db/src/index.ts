@@ -13,3 +13,8 @@ export { createIdempotencyStore } from "./idempotency.js";
 export type { IdempotencyStore, StoredIdempotency } from "./idempotency.js";
 export { databaseReady } from "./ready.js";
 export type { DatabaseReadyOptions } from "./ready.js";
+export { AdvanceDeleteError, advanceVersion } from "./extensions.js";
+export type { TxExtension, TxResult, TxState } from "./extensions.js";
+export type { SessionClient } from "./session.js";
+export { SYSTEM_CONTEXT, migrateData } from "./migrate-data.js";
+export type { MigrateDataOptions, MigrateRow } from "./migrate-data.js";
