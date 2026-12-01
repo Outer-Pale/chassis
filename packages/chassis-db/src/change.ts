@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import type { Kysely } from "kysely";
 import type { Aggregate } from "./aggregate.js";
+import type { TxResult } from "./extensions.js";
 
 const PROBLEM = Symbol.for("chassis.problem");
 
@@ -63,9 +64,24 @@ export interface DeleteResult {
 
 const RESERVED = new Set(["version", "id", "tenant_id"]);
 
-/** Per-transaction state: the aggregate this transaction has claimed, and the after-commit callbacks. */
+/** A {@link TxResult} whose `published` flag the transaction may set. */
+export type MutableTxResult = { -readonly [K in keyof TxResult]: TxResult[K] };
+
+/** Per-transaction state: the aggregate this transaction has claimed, and the results made so far. */
 export interface ChangeState {
   claimed: { readonly label: string; readonly key: string } | undefined;
+  readonly results: MutableTxResult[];
+  readonly byResult: WeakMap<object, MutableTxResult>;
+}
+
+export function newChangeState(): ChangeState {
+  return { claimed: undefined, results: [], byResult: new WeakMap() };
+}
+
+/** Append `entry` to the results and index it by the value handed to the caller. */
+export function recordResult(state: ChangeState, entry: MutableTxResult, result: object): void {
+  state.results.push(entry);
+  state.byResult.set(result, entry);
 }
 
 function claim(state: ChangeState, agg: Aggregate, id: string, options: ChangeOptions | undefined): void {
@@ -125,7 +141,40 @@ export async function runChange(
   }
   const row = rows[0];
   if (row === undefined) throw await conflictOrMissing(trx, agg, id, version);
-  return { version: Number(row["version"]), row };
+  const result: ChangeResult = { version: Number(row["version"]), row };
+  recordResult(state, { aggregate: agg.type, table: agg.table, id, version: result.version, op: "change", published: false }, result);
+  return result;
+}
+
+/**
+ * Insert one row for the current tenant at version 1 and claim its aggregate (D-10). `row` cannot set `version` or
+ * `tenant_id`; `id` may be given, otherwise the table's default makes one.
+ */
+export async function runCreate(
+  trx: Kysely<any>,
+  state: ChangeState,
+  agg: Aggregate,
+  row: Record<string, unknown>,
+  options?: ChangeOptions,
+): Promise<ChangeResult> {
+  for (const key of ["version", "tenant_id"]) {
+    if (key in row) throw new Error(`trx.create: ${key} cannot be set`);
+  }
+  const given = row["id"];
+  if (given !== undefined) claim(state, agg, String(given), options);
+  // A row without an id is a new aggregate, so it can never be the one already claimed: refuse before inserting.
+  else if (state.claimed !== undefined && options?.reason === undefined) throw new SecondAggregateError(state.claimed.label, `${agg.type} (new)`);
+  const rows = await trx
+    .insertInto(agg.table)
+    .values({ ...row, tenant_id: sql`current_setting('chassis.tenant_id')`, version: 1 })
+    .returningAll()
+    .execute();
+  const created = rows[0] as Record<string, unknown>;
+  const id = String(created["id"]);
+  if (given === undefined) claim(state, agg, id, options);
+  const result: ChangeResult = { version: 1, row: created };
+  recordResult(state, { aggregate: agg.type, table: agg.table, id, version: 1, op: "create", published: false }, result);
+  return result;
 }
 
 /** Delete a row only at `version`; a delete is a change, so the result reports `version + 1`. */
@@ -152,5 +201,7 @@ export async function runDelete(
     throw e;
   }
   if (rows[0] === undefined) throw await conflictOrMissing(trx, agg, id, version);
-  return { version: version + 1 };
+  const result: DeleteResult = { version: version + 1 };
+  recordResult(state, { aggregate: agg.type, table: agg.table, id, version: version + 1, op: "delete", published: false }, result);
+  return result;
 }
