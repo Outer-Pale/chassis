@@ -247,10 +247,10 @@ jobs:
             import { schemaGates } from "@outer-pale/chassis-testing";
             let bad = false;
             for (const svc of readdirSync("contracts")) {
-              const dir = `contracts/${svc}/schemas`;
+              const dir = "contracts/" + svc + "/schemas";
               if (!existsSync(dir)) continue;
               for (const f of schemaGates({ dir, baseRef: process.env.BASE_REF }).findings) {
-                console.log(`${dir}/${f.file}: ${f.gate}: ${f.message}`);
+                console.log(dir + "/" + f.file + ": " + f.gate + ": " + f.message);
                 bad = true;
               }
             }
