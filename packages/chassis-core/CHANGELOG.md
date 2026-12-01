@@ -1,5 +1,14 @@
 # @outer-pale/chassis-core
 
+## 0.1.6
+
+### Patch Changes
+
+- 9b20eff: Declarations v1 gain the optional `events` block, `defineService({ events })` exports it, and `readPlatformIndex` reads the generated `platform/index.json`. A service that subscribes to its own `cmd.<service>` topic refuses to start without it (OUT-197).
+- acb6fbf: `chassis declarations export` also writes each declared event, command and audit schema to `schemas/<type>/<rev>.json` (JSON Schema 2020-12, open content model, refused otherwise) and `asyncapi.yaml` (AsyncAPI 3.1). `defineService({ events })` types may carry a `schema`, which declarations.json leaves out (OUT-197).
+- e35e90e: Parked records can now be redriven and discarded from the command line, never over HTTP. `chassis-redrive [--service <main>] [--wiring <file>] <subscriber> <key>` (the package's `bin/redrive.js`) handles a key's parked records in the order they were parked, each in its own transaction in the record's tenant under the per-key lock, inbox first, and stops at the first record that fails; a consumer taking a new record of the key meanwhile waits for the record in hand and parks behind what is left. `chassis events discard <subscriber> <key> [--reason <text>]` removes the key's first parked record and writes `<service>.audit.discard.v1` in the same transaction. Both load `--wiring` (default `src/redrive-wiring.ts`), a module exporting `wiring`: `{ db, handlers, close? }`, or a function returning it. New exports `redrive`, `discard`, `loadWiring` and their option and result types; `chassis events discard` finds `@outer-pale/chassis-events` in the service itself, so chassis-core gains no dependency.
+- 6408411: chassis-core: `addReadinessCheck(name, check, { informational: true })`; `readinessChecks()` entries carry `informational`. chassis-http: `/readyz` lists a failing informational check under `informational` and never answers 503 for it. chassis-events: `startEvents` connects as `svc-<service>` with the password read from `/run/secrets/chassis/kafka-password`, starts each subscription (retrying while Kafka is down), reports Kafka as an informational readiness check, and stops the consumers on drain; the consumer's span for each record continues the producer's trace from `ce_traceparent`.
+
 ## 0.1.5
 
 No changes in this release.

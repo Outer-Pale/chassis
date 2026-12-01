@@ -1,5 +1,17 @@
 # @outer-pale/chassis-db
 
+## 0.1.6
+
+### Patch Changes
+
+- 0dc0831: chassis-db: migration 0002_events.sql adds chassis_outbox, chassis_heartbeat, chassis_inbox, chassis_parked and chassis_delivery, the chassis_outbox_pub publication, the `<db>_cdc` grants and the app-role revokes. chassis-testing: `startTestPostgres({ logical })`, a `<db>_cdc` role per service, and the five tables in the tenancy global list.
+- 6184f54: chassis-db: `createDb({ extensions })` lets an extension add methods to every `db.tx` transaction and veto its commit; `trx.create` inserts at version 1; each create, change and delete is recorded in a per-transaction results list; `advanceVersion` gives a second event for one change the next version; `db.session` lends one pooled connection; `migrateData` is the per-tenant data-migration helper.
+- Updated dependencies [9b20eff]
+- Updated dependencies [acb6fbf]
+- Updated dependencies [e35e90e]
+- Updated dependencies [6408411]
+  - @outer-pale/chassis-core@0.1.6
+
 ## 0.1.5
 
 ### Patch Changes
