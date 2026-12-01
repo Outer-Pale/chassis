@@ -6,6 +6,8 @@ export interface TestPostgresService {
   readonly database: string;
   readonly owner: string;
   readonly app: string;
+  /** The Debezium login role, with REPLICATION; the chassis event migration grants it its reads. */
+  readonly cdc: string;
 }
 
 /** A running postgres:18 with a database and `<db>_owner` and `<db>_app` roles per service. */
@@ -24,6 +26,8 @@ export interface TestPostgres {
 export interface StartTestPostgresOptions {
   /** Service names; `sample-peer` gets the database `sample_peer`. */
   services: readonly string[];
+  /** Start with `wal_level=logical` so a Debezium connector or a logical slot can run against it. Default false. */
+  logical?: boolean;
 }
 
 /**
@@ -34,7 +38,9 @@ export interface StartTestPostgresOptions {
  */
 export async function startTestPostgres(opts: StartTestPostgresOptions): Promise<TestPostgres> {
   const { PostgreSqlContainer } = await import("@testcontainers/postgresql");
-  const container = await new PostgreSqlContainer("postgres:18").withUsername("postgres").withPassword(TEST_DB_PASSWORD).start();
+  let builder = new PostgreSqlContainer("postgres:18").withUsername("postgres").withPassword(TEST_DB_PASSWORD);
+  if (opts.logical) builder = builder.withCommand(["postgres", "-c", "wal_level=logical"]);
+  const container = await builder.start();
 
   const admin = async (sql: string, database = "postgres"): Promise<string> => {
     const r = await container.exec(["psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-tA", "-c", sql]);
@@ -45,13 +51,15 @@ export async function startTestPostgres(opts: StartTestPostgresOptions): Promise
   const services: Record<string, TestPostgresService> = {};
   for (const service of opts.services) {
     const db = service.replaceAll("-", "_");
-    services[service] = { database: db, owner: `${db}_owner`, app: `${db}_app` };
+    services[service] = { database: db, owner: `${db}_owner`, app: `${db}_app`, cdc: `${db}_cdc` };
     const pw = TEST_DB_PASSWORD;
     await admin(`create role ${db}_owner login password '${pw}'`);
     await admin(`create role ${db}_app login password '${pw}'`);
+    // The chassis event migration grants this role its reads, so it exists whether or not the server is logical.
+    await admin(`create role ${db}_cdc login replication password '${pw}'`);
     await admin(`create database ${db} owner ${db}_owner`);
     await admin(`revoke all on database ${db} from public`);
-    await admin(`grant connect on database ${db} to ${db}_app`);
+    await admin(`grant connect on database ${db} to ${db}_app, ${db}_cdc`);
     await admin(`revoke all on schema public from public; grant usage on schema public to ${db}_app, ${db}_owner`, db);
     await admin(`alter default privileges for role ${db}_owner in schema public grant select, insert, update, delete on tables to ${db}_app`, db);
     await admin(`alter default privileges for role ${db}_owner in schema public grant usage, select on sequences to ${db}_app`, db);

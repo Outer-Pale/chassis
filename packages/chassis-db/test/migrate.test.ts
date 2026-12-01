@@ -40,7 +40,7 @@ const count = async (service: string, table: string): Promise<number> =>
 describe("chassis migrate: two tracks (MG-1, tracer)", () => {
   it("applies the chassis track, then the service track, as the owner", async () => {
     const r = await run("sample", fx("tracer"));
-    expect(r.applied).toEqual({ chassis: ["0001_idempotency"], service: ["0001_examples"] });
+    expect(r.applied).toEqual({ chassis: ["0001_idempotency", "0002_events"], service: ["0001_examples"] });
     const out = await db.admin(
       `select (select max(run_on) from chassis_migrations) <= (select min(run_on) from pgmigrations)`,
       "sample",
@@ -52,7 +52,7 @@ describe("chassis migrate: two tracks (MG-1, tracer)", () => {
   it("works for a hyphenated service against its underscored database (PG-2)", async () => {
     const r = await run("sample-peer", fx("tracer"));
     expect(r.applied.service).toEqual(["0001_examples"]);
-    expect(await db.admin("select count(*) from chassis_migrations", "sample_peer")).toBe("1");
+    expect(await db.admin("select count(*) from chassis_migrations", "sample_peer")).toBe("2");
     expect(await db.admin("select current_user", "sample_peer")).toBeTruthy();
   });
 });
