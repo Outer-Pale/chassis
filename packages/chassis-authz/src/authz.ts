@@ -1,11 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AuthzInput, Outbound } from "@outer-pale/chassis-core";
-import type { Db } from "@outer-pale/chassis-db";
+import type { AuthzInput, Outbound, ServiceTokens } from "@outer-pale/chassis-core";
+import type { Db, TxExtension } from "@outer-pale/chassis-db";
+import type { CommandTarget } from "@outer-pale/chassis-events";
 import { refusalAuditType } from "./audit-type.js";
 import type { RefusalAuditType } from "./audit-type.js";
+import type { GrantTrxExtras } from "./grant.js";
 import { createChecks } from "./check.js";
 import type { Checks } from "./check.js";
+import { PERMISSIONS_SCHEMAS_DIR, grantExtension } from "./grant.js";
+import type { GrantLogger } from "./grant.js";
 import { compareModule, readModuleRelations } from "./model-module.js";
 import { openFgaHttp } from "./openfga-http.js";
 import { createRefusalWindow, recordRefusal } from "./refusal.js";
@@ -29,20 +33,28 @@ export interface AuthzOptions {
   readonly serviceDir?: string;
   /** The module's text, when the image does not carry the file. Takes the place of reading `model`. */
   readonly modelSource?: string;
+  /** Service-context tokens for `permissions` (chassis-core `serviceTokens`): the direct `POST /v1/grants`. Needed by `trx.grant`. */
+  readonly tokens?: ServiceTokens;
+  /** Where a failed direct grant is logged. Defaults to a chassis logger for `service`. */
+  readonly logger?: GrantLogger;
   /** Clock and counter of the refusal window, for tests. */
   readonly refusals?: { readonly now?: () => number; readonly counter?: RefusalCounter };
 }
 
-/** What the service passes into `events({...})`: the audit types `authz()` writes. */
+/** What the service passes into `events({...})`: the audit types `authz()` writes and the `permissions` command target. */
 export interface AuthzEventsOptions {
   readonly audits: readonly RefusalAuditType[];
+  /** `permissions`, with chassis-authz's own wire schemas (D-13, D-16). */
+  readonly commandTargets: { readonly permissions: CommandTarget };
 }
 
 /** What `authz()` returns. `declaration` goes to `defineService({ authz })`. */
 export interface Authz extends Checks {
   readonly declaration: AuthzInput;
-  /** Spread into `events({...})`: declares `<svc>.audit.refusal.v1` (D-11). */
+  /** Spread into `events({...})`: declares `<svc>.audit.refusal.v1` (D-11) and the `permissions` command target (D-13). Merge your own `audits` and `commandTargets` with it. */
   readonly eventsOptions: AuthzEventsOptions;
+  /** Pass to `createDb({ extensions })` with the events extension: adds `trx.grant` (see {@link GrantTrxExtras}). */
+  readonly extension: TxExtension;
   /**
    * The service's database, built with the events extension that took `eventsOptions`. `require` writes its refusal
    * audit through it; a refusal before this is called is an error.
@@ -85,7 +97,15 @@ export function authz(options: AuthzOptions): Authz {
   return {
     ...checks,
     declaration: { calls: ["permissions"], model: options.model, relations: structuredClone(options.relations) },
-    eventsOptions: { audits: [refusalAuditType(options.service)] },
+    eventsOptions: { audits: [refusalAuditType(options.service)], commandTargets: { permissions: { schemasDir: PERMISSIONS_SCHEMAS_DIR } } },
+    extension: grantExtension({
+      service: options.service,
+      declared: new Set(options.relations.map((r) => `${r.type}#${r.relation}`)),
+      outbound: options.outbound,
+      tokens: options.tokens,
+      logger: options.logger,
+      markWrite: (ctx) => checks.markWrite(ctx),
+    }),
     useDb(d) {
       db = d;
     },
