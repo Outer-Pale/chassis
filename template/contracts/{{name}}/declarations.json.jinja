@@ -134,6 +134,24 @@
         "path": "/v1/examples/{id}",
         "public": false,
         "timeoutMs": 15000
+      },
+      {
+        "auth": "internal",
+        "callers": "person",
+        "idempotent": true,
+        "method": "POST",
+        "path": "/v1/examples/{id}/viewers",
+        "public": false,
+        "timeoutMs": 15000
+      },
+      {
+        "auth": "internal",
+        "callers": "person",
+        "idempotent": true,
+        "method": "DELETE",
+        "path": "/v1/examples/{id}/viewers/{user}",
+        "public": false,
+        "timeoutMs": 15000
       }
     ]
   },

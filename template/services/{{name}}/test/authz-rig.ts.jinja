@@ -11,11 +11,15 @@ const COMPUTED: Record<string, readonly string[]> = {
   viewer: ["viewer", "can_read"],
 };
 
-/** A fake OpenFGA, a stub edge-auth (service tokens) and a stub permissions (grants), and the service's authz over them. */
+/** A fake OpenFGA, a stub edge-auth (service tokens) and a stub permissions (grants and revokes), and the service's authz over them. */
 export interface AuthzRig {
   readonly fake: FakeOpenFga;
   /** The bodies of the grants the stub permissions received, in order. */
   readonly grants: Record<string, unknown>[];
+  /** The bodies of the revokes the stub permissions received, in order, failed ones included. */
+  readonly revokes: Record<string, unknown>[];
+  /** The status the stub permissions answers the next revokes with: 204 (the default) removes the tuples, anything else fails. */
+  revokeStatus: number;
   readonly authz: Authz;
   stop(): Promise<void>;
 }
@@ -53,15 +57,25 @@ async function listen(handle: (method: string, path: string, body: unknown) => {
 export async function startAuthzRig(): Promise<AuthzRig> {
   const fake = await startFakeOpenFga({ storeId: "store-test", modelId: "model-test", presharedKey: "test-openfga-key" });
   const grants: Record<string, unknown>[] = [];
+  const revokes: Record<string, unknown>[] = [];
+  const state = { revokeStatus: 204 };
   const edgeAuth = await listen((method, path) =>
     method === "POST" && path === "/v1/service-tokens" ? { status: 200, body: { access_token: "stub-service-token", expires_in: 60 } } : { status: 404 },
   );
   const permissions = await listen((method, path, body) => {
-    if (method !== "POST" || path !== "/v1/grants") return { status: 404 };
-    const grant = body as { user: string; relation: string; object: string };
-    grants.push(body as Record<string, unknown>);
-    for (const relation of COMPUTED[grant.relation] ?? [grant.relation]) fake.allow(grant.user, relation, grant.object);
-    return { status: 204 };
+    const tuple = body as { user: string; relation: string; object: string };
+    if (method === "POST" && path === "/v1/grants") {
+      grants.push(body as Record<string, unknown>);
+      for (const relation of COMPUTED[tuple.relation] ?? [tuple.relation]) fake.allow(tuple.user, relation, tuple.object);
+      return { status: 204 };
+    }
+    if (method === "POST" && path === "/v1/revokes") {
+      revokes.push(body as Record<string, unknown>);
+      if (state.revokeStatus !== 204) return { status: state.revokeStatus, body: { code: "unavailable", retryable: true } };
+      for (const relation of COMPUTED[tuple.relation] ?? [tuple.relation]) fake.revoke(tuple.user, relation, tuple.object);
+      return { status: 204 };
+    }
+    return { status: 404 };
   });
   const authz = openAuthz({
     settings: { url: fake.url, storeId: "store-test", modelId: "model-test" },
@@ -74,6 +88,13 @@ export async function startAuthzRig(): Promise<AuthzRig> {
   return {
     fake,
     grants,
+    revokes,
+    get revokeStatus() {
+      return state.revokeStatus;
+    },
+    set revokeStatus(status: number) {
+      state.revokeStatus = status;
+    },
     authz,
     stop: async () => {
       await permissions.stop();

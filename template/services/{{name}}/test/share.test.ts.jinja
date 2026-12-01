@@ -1,0 +1,169 @@
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
+import { createIdempotencyStore, migrate, type Db } from "@outer-pale/chassis-db";
+import { http } from "@outer-pale/chassis-http";
+import { mintInternalToken, readOutbox, startTestJwks, startTestPostgres, TEST_ISSUER, type TestJwks, type TestPostgres } from "@outer-pale/chassis-testing";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EXAMPLE_TYPE } from "../src/authz.ts";
+import type { DB } from "../src/db-types.ts";
+import { openDb } from "../src/db.ts";
+import { routes } from "../src/routes/index.ts";
+import { startAuthzRig, type AuthzRig } from "./authz-rig.ts";
+
+const TENANT = "77777777-7777-4777-8777-777777777777";
+const OWNER = "88888888-8888-4888-8888-888888888888";
+const VIEWER = "99999999-9999-4999-8999-999999999999";
+const OTHER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const serviceDir = fileURLToPath(new URL("..", import.meta.url));
+
+// D-14, D-31 and design-checkpoint 4.5: sharing grants viewer with the change; unsharing sends the revoke to permissions
+// before the change, so a failed revoke fails the request and a retry sends the same revoke. OpenFGA is a fake that knows
+// only the tuples the stub permissions writes and removes.
+describe("share", () => {
+  let jwks: TestJwks;
+  let pg: TestPostgres;
+  let rig: AuthzRig;
+  let db: Db<DB>;
+  let app: Awaited<ReturnType<typeof http>>;
+
+  const as = async (sub: string, extra: Record<string, string> = {}) => ({
+    "x-chassis-internal-token": await mintInternalToken({ aud: "{{ name }}", tenant: TENANT, sub }, { jwks }),
+    ...extra,
+  });
+  const key = () => `share-${randomUUID()}`;
+  const version = async (id: string) => {
+    const res = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await as(OWNER) });
+    expect(res.statusCode).toBe(200);
+    return (res.json() as { version: number }).version;
+  };
+  const share = async (as_: string, id: string, etag: string, user: string, idem = key()) =>
+    app.inject({
+      method: "POST",
+      url: `/v1/examples/${id}/viewers`,
+      headers: await as(as_, { "if-match": etag, "idempotency-key": idem }),
+      payload: { user },
+    });
+  const unshare = async (id: string, user: string, headers: Record<string, string>) =>
+    app.inject({ method: "DELETE", url: `/v1/examples/${id}/viewers/${user}`, headers: await as(OWNER, headers) });
+
+  /** An example the owner created and shared with the viewer: at version 2, with its ETag. */
+  const shared = async () => {
+    const created = await app.inject({ method: "POST", url: "/v1/examples", headers: await as(OWNER, { "idempotency-key": key() }), payload: { name: "shared" } });
+    expect(created.statusCode).toBe(201);
+    const { id } = created.json() as { id: string };
+    const res = await share(OWNER, id, String(created.headers.etag), VIEWER);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id, version: 2 });
+    return { id, etag: String(res.headers.etag) };
+  };
+
+  beforeAll(async () => {
+    jwks = await startTestJwks();
+    pg = await startTestPostgres({ services: ["{{ name }}"] });
+    const settings = { host: pg.host, port: pg.port, poolMax: 5, connectTimeoutMs: 5000, idleInTransactionTimeoutMs: 20000, defaultStatementTimeoutMs: 10000 };
+    await migrate({ service: "{{ name }}", settings, password: pg.password, serviceDir });
+    rig = await startAuthzRig();
+    db = openDb({ service: "{{ name }}", settings, password: pg.password, authz: rig.authz });
+    app = await http({
+      routes,
+      logger: createChassisLogger({ service: "{{ name }}", write: () => undefined }),
+      auth: { audience: "{{ name }}", issuer: TEST_ISSUER, jwksUrl: jwks.url },
+      lifecycle: createLifecycle(),
+      db: createIdempotencyStore(db),
+    });
+  }, 180_000);
+  afterAll(async () => {
+    await app?.close();
+    await db?.destroy();
+    await rig?.stop();
+    await jwks?.close();
+    await pg?.stop();
+  }, 60_000);
+
+  it("share-viewer-reads: after a share the viewer can read the example", async () => {
+    const { id } = await shared();
+    // The viewer grant went with the change: at the change's version, as a command and as the direct call.
+    expect(rig.grants).toContainEqual(expect.objectContaining({ object: `${EXAMPLE_TYPE}:${id}`, relation: "viewer", user: `user:${VIEWER}`, version: 2 }));
+    const commands = (await readOutbox(pg, "{{ name }}")).filter((r) => r.kind === "command" && r.aggregateid === id);
+    expect(commands.map((c) => (c.payload as { relation: string }).relation).sort()).toEqual(["owner", "viewer"]);
+    const read = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await as(VIEWER) });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({ id, version: 2 });
+  });
+
+  it("share-needs-can-share: a viewer cannot share, and the refusal is audited once", async () => {
+    const { id, etag } = await shared();
+    const res = await share(VIEWER, id, etag, OTHER);
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ code: "forbidden" });
+    const refusals = (await readOutbox(pg, "{{ name }}")).filter((r) => r.type === "{{ name }}.audit.refusal.v1" && r.ce_authid === VIEWER);
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]?.payload).toEqual({ action: "can_share", object: `${EXAMPLE_TYPE}:${id}`, reason: "denied" });
+    expect(await version(id)).toBe(2);
+  });
+
+  it("unshare-forged-if-match-412: a stale If-Match gets 412, no revoke is sent and nothing changes", async () => {
+    const { id } = await shared();
+    const sent = rig.revokes.length;
+    const res = await unshare(id, VIEWER, { "if-match": '"1"', "idempotency-key": key() });
+    expect(res.statusCode).toBe(412);
+    expect(rig.revokes).toHaveLength(sent);
+    expect(await version(id)).toBe(2);
+  });
+
+  it("unshare-missing-if-match-428: no If-Match gets 428 and no revoke is sent", async () => {
+    const { id } = await shared();
+    const sent = rig.revokes.length;
+    const res = await unshare(id, VIEWER, { "idempotency-key": key() });
+    expect(res.statusCode).toBe(428);
+    expect(rig.revokes).toHaveLength(sent);
+    expect(await version(id)).toBe(2);
+  });
+
+  it("unshare-revoke-fails-request: a failed revoke fails the request and the row is unchanged", async () => {
+    const { id, etag } = await shared();
+    const sent = rig.revokes.length;
+    rig.revokeStatus = 503;
+    try {
+      const res = await unshare(id, VIEWER, { "if-match": etag, "idempotency-key": key() });
+      expect(res.statusCode).toBe(503);
+      expect(res.json()).toMatchObject({ code: "authz-unavailable", retryable: true });
+    } finally {
+      rig.revokeStatus = 204;
+    }
+    expect(rig.revokes.length).toBeGreaterThan(sent);
+    expect(await version(id)).toBe(2);
+    // The share stands: the viewer still reads.
+    const read = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await as(VIEWER) });
+    expect(read.statusCode).toBe(200);
+  });
+
+  it("unshare-retry-identical: a retry with the same Idempotency-Key sends the same revoke", async () => {
+    const { id, etag } = await shared();
+    const idem = key();
+    const sent = rig.revokes.length;
+    rig.revokeStatus = 503;
+    try {
+      expect((await unshare(id, VIEWER, { "if-match": etag, "idempotency-key": idem })).statusCode).toBe(503);
+    } finally {
+      rig.revokeStatus = 204;
+    }
+    const retried = await unshare(id, VIEWER, { "if-match": etag, "idempotency-key": idem });
+    expect(retried.statusCode).toBe(200);
+    expect(retried.json()).toMatchObject({ id, version: 3 });
+    const bodies = rig.revokes.slice(sent);
+    expect(bodies.length).toBeGreaterThanOrEqual(2);
+    for (const body of bodies) expect(body).toEqual(bodies[0]);
+    expect(bodies[0]).toMatchObject({ object: `${EXAMPLE_TYPE}:${id}`, relation: "viewer", user: `user:${VIEWER}`, version: 3 });
+  });
+
+  it("unshare-then-read-denied: after an unshare the viewer gets 403", async () => {
+    const { id, etag } = await shared();
+    const res = await unshare(id, VIEWER, { "if-match": etag, "idempotency-key": key() });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id, version: 3 });
+    const read = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await as(VIEWER) });
+    expect(read.statusCode).toBe(403);
+  });
+});

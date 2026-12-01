@@ -1,0 +1,7 @@
+schema: '1.2'
+# The model the model test runs against: a stand-in for the platform's composed model. base.fga is a byte copy of the
+# platform's fga/base.fga (Setpiece's generator fails when the two differ). The fga CLI refuses `..` in an fga.mod, so
+# template-check copies src/authz/model.fga next to this file, as {{ name_underscore }}.fga, in a clean directory first.
+contents:
+  - base.fga
+  - {{ name_underscore }}.fga

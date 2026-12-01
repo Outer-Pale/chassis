@@ -1,0 +1,13 @@
+module base
+
+type user
+
+type app
+
+type tenant
+  relations
+    define member: [user]
+
+type floor
+  relations
+    define tenant: [tenant]

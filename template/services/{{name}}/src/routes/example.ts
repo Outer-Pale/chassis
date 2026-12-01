@@ -134,3 +134,68 @@ export const createExample: RouteDeclaration = {
     });
   },
 };
+
+const Person = Type.String({ pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" });
+
+/**
+ * `POST /v1/examples/{id}/viewers`: shares an example with another person of the tenant, who may then read it (D-31).
+ * Only someone who may share (`can_share`) can. `If-Match` and `Idempotency-Key` are required. The share is a change of
+ * the example (one changed event, Pitfall 4) and a viewer grant in the same transaction: a command on cmd.permissions,
+ * and the direct call to permissions after commit (D-13).
+ */
+export const shareExample: RouteDeclaration = {
+  method: "POST",
+  path: "/v1/examples/{id}/viewers",
+  auth: "internal",
+  callers: "person",
+  idempotent: "required",
+  schema: { params: Type.Object({ id: Id }), body: Type.Object({ user: Person }), response: { 200: Example } },
+  handler: (request, reply) => {
+    const { id } = request.params as { id: string };
+    const { user } = request.body as { user: string };
+    const expected = ifMatch(request);
+    return db().tx(request, async (plain) => {
+      const trx = plain as EventsTrx<DB> & GrantTrxExtras;
+      const row = await trx.selectFrom("examples").select(["id", "tenant_id"]).where("id", "=", id).executeTakeFirst();
+      if (row === undefined) throw new NotFoundError("example", id);
+      await access().require(request, "can_share", asObject(row));
+      const changed = await trx.change(examples, id, expected, () => ({}));
+      const body = show(changed.row as { id: string; name: string; version: string | number | bigint });
+      await trx.publish(changed, exampleChanged.type, body);
+      await trx.grant(changed, { relation: "viewer", user: `user:${user}` });
+      setEtag(reply, body.version);
+      return body;
+    });
+  },
+};
+
+/**
+ * `DELETE /v1/examples/{id}/viewers/{user}`: takes a person's share away (D-31). Only someone who may share can.
+ * `If-Match` and `Idempotency-Key` are required. The revoke goes to permissions BEFORE the change (design-checkpoint 4.5):
+ * when it fails, the request fails and nothing is stored; a retry with the same key sends the same revoke. The change then
+ * moves the example to the version the revoke named.
+ */
+export const unshareExample: RouteDeclaration = {
+  method: "DELETE",
+  path: "/v1/examples/{id}/viewers/{user}",
+  auth: "internal",
+  callers: "person",
+  idempotent: "required",
+  schema: { params: Type.Object({ id: Id, user: Person }), response: { 200: Example } },
+  handler: async (request, reply) => {
+    const { id, user } = request.params as { id: string; user: string };
+    // No transaction is open yet, so the object's tenant is the caller's: row-level security keeps every read to it.
+    const tenant = (request as { caller?: { tenant?: string } }).caller?.tenant ?? "";
+    await access().require(request, "can_share", { type: EXAMPLE_TYPE, id, tenant });
+    await access().revoke(request, { aggregate: examples, id }, { relation: "viewer", user: `user:${user}` });
+    const expected = ifMatch(request);
+    return db().tx(request, async (plain) => {
+      const trx = plain as EventsTrx<DB>;
+      const changed = await trx.change(examples, id, expected, () => ({}));
+      const body = show(changed.row as { id: string; name: string; version: string | number | bigint });
+      await trx.publish(changed, exampleChanged.type, body);
+      setEtag(reply, body.version);
+      return body;
+    });
+  },
+};

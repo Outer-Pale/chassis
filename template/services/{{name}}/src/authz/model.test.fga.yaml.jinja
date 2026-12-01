@@ -1,0 +1,58 @@
+# The model test for src/authz/model.fga (D-29), run by the pinned fga CLI in template-check (C0008 M-4). The CLI refuses
+# `..` in a test file's model_file and in an fga.mod, so the check copies this file, test/authz/fga.mod,
+# test/authz/base.fga and src/authz/model.fga (as {{ name_underscore }}.fga) into one clean directory and runs
+# `fga model test --tests model.test.fga.yaml` there. It includes a cross-tenant denial: a person of another tenant
+# reads nothing (T-05-43).
+name: {{ name }} model
+model_file: fga.mod
+tuples:
+  # Tenant a: anne is a member and owns example 1; vic is a member and a viewer of it.
+  - user: user:anne
+    relation: member
+    object: tenant:a
+  - user: user:vic
+    relation: member
+    object: tenant:a
+  - user: tenant:a
+    relation: tenant
+    object: {{ name_underscore }}_example:1
+  - user: user:anne
+    relation: owner
+    object: {{ name_underscore }}_example:1
+  - user: user:vic
+    relation: viewer
+    object: {{ name_underscore }}_example:1
+  # Tenant b: bob is a member, and holds nothing on tenant a's example.
+  - user: user:bob
+    relation: member
+    object: tenant:b
+tests:
+  - name: the owner reads, changes and shares
+    check:
+      - user: user:anne
+        object: {{ name_underscore }}_example:1
+        assertions:
+          can_read: true
+          can_change: true
+          can_share: true
+  - name: a viewer reads but cannot change or share
+    check:
+      - user: user:vic
+        object: {{ name_underscore }}_example:1
+        assertions:
+          can_read: true
+          can_change: false
+          can_share: false
+  - name: a person of another tenant cannot read
+    check:
+      - user: user:bob
+        object: {{ name_underscore }}_example:1
+        assertions:
+          can_read: false
+          can_change: false
+          can_share: false
+    list_objects:
+      - user: user:bob
+        type: {{ name_underscore }}_example
+        assertions:
+          can_read: []
