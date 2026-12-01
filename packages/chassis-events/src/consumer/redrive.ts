@@ -5,7 +5,7 @@ import { alreadyHandled, recordHandled } from "./inbox.js";
 import { keyLock } from "./lock.js";
 import { handlerKey } from "./loop.js";
 import type { ConsumedMessage, HandlerRegistration, ResolvedHandler } from "./loop.js";
-import { resolveRegistration } from "./outside-tx.js";
+import { parkedFinish, resolveRegistration, runOutside } from "./outside-tx.js";
 import type { OutsideHandlerRegistration } from "./outside-tx.js";
 import { messageContext } from "./message-context.js";
 import { UNKNOWN_COMMAND_ERROR } from "./park.js";
@@ -89,6 +89,18 @@ export async function redrive(options: RedriveOptions): Promise<RedriveResult> {
     const head = await readParkedHead(db, subscriber, key);
     if (head === undefined) return { handled };
     const envelope = envelopeOfParked(head);
+    const outside = handlers.get(handlerKey(head.topic, envelope.type))?.outside;
+    if (outside !== undefined) {
+      // An outsideTransaction record: the live path's session lock and commit, with the parked row as its Finish (D-24).
+      const problems = handlers.get(handlerKey(head.topic, envelope.type))!.problems(head.body);
+      if (problems.length > 0) return { handled, failure: { topic: head.topic, partition: head.partition, offset: head.offset, ceId: envelope.id, reason: `payload does not match the schema of ${envelope.type}: ${problems.join("; ")}` } };
+      const message: ConsumedMessage = { topic: head.topic, partition: head.partition, offset: head.offset, key, envelope, data: head.body };
+      const ran = await runOutside({ db, subscriber, partitionKey: key, envelope, message, handle: outside, finish: parkedFinish(subscriber, key, head), parkedHead: head });
+      if (ran.kind === "handled" || ran.kind === "duplicate") handled += 1;
+      else if (ran.kind === "failed") return { handled, failure: { topic: head.topic, partition: head.partition, offset: head.offset, ceId: envelope.id, reason: ran.failure instanceof Error ? ran.failure.message : String(ran.failure) } };
+      else if (ran.kind === "behind") throw new Error("unreachable: a parked head is never behind");
+      continue;
+    }
     let started = false;
     let failure: string | undefined;
     let step: Step;

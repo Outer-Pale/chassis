@@ -7,7 +7,9 @@ import { recordHandled, alreadyHandled } from "./inbox.js";
 import { keyLock } from "./lock.js";
 import { handlerKey } from "./loop.js";
 import type { ConsumedMessage, LoopLogger, ResolvedHandler } from "./loop.js";
+import type { OutsideHandler } from "./outside-tx.js";
 import { messageContext } from "./message-context.js";
+import { parkedFinish, runOutside } from "./outside-tx.js";
 import { UNKNOWN_COMMAND_ERROR } from "./park.js";
 
 /** The waits before each retry of a parked key: after the first park, then after each failed retry (D-26, E7-C-2). */
@@ -172,6 +174,8 @@ export function createRetrier(deps: RetrierDeps): Retrier {
     const read = readHeaders(toKafkaHeaders(head.headers));
     if (!read.ok) throw new Error(`parked record at ${head.topic}/${head.partition}/${head.offset} has unreadable headers`);
     const envelope = read.envelope;
+    const resolved = deps.handlers.get(handlerKey(head.topic, envelope.type));
+    if (resolved?.outside !== undefined) return attemptOutside(key, head, envelope, resolved, resolved.outside);
     let started = false;
     let cause: unknown;
     let result: Attempt | { readonly kind: "no-handler" | "invalid"; readonly text: string } | undefined;
@@ -205,7 +209,24 @@ export function createRetrier(deps: RetrierDeps): Retrier {
     if (cause !== undefined) text = cause instanceof Error ? cause.message : String(cause);
     else if (result?.kind === "no-handler" || result?.kind === "invalid") text = result.text;
     if (text === undefined) return result as Attempt;
+    return recordFailure(envelope, key, head, text, cause);
+  }
 
+  /** An outsideTransaction record: the same session lock and commit as the live path, with the parked row as its Finish (D-24). */
+  async function attemptOutside(key: string, head: ParkedRow, envelope: Envelope, handler: ResolvedHandler, outside: OutsideHandler): Promise<Attempt> {
+    const problems = handler.problems(head.body);
+    if (problems.length > 0) return recordFailure(envelope, key, head, `payload does not match the schema of ${envelope.type}: ${problems.join("; ")}`, undefined);
+    const message: ConsumedMessage = { topic: head.topic, partition: head.partition, offset: head.offset, key, envelope, data: head.body };
+    // A database error here is thrown, like the transaction path before its handler starts: not an attempt.
+    const ran = await runOutside({ db, subscriber, partitionKey: key, envelope, message, handle: outside, finish: parkedFinish(subscriber, key, head), parkedHead: head });
+    if (ran.kind === "handled" || ran.kind === "duplicate") return { kind: "handled" };
+    if (ran.kind !== "failed") return { kind: "changed" };
+    const cause = ran.failure;
+    return recordFailure(envelope, key, head, cause instanceof Error ? cause.message : String(cause), cause);
+  }
+
+  /** Counts a failed attempt, logs it and, at the fifth, makes the one exhaustion report. */
+  async function recordFailure(envelope: Envelope, key: string, head: ParkedRow, text: string, cause: unknown): Promise<Attempt> {
     const attempts = await countFailure(envelope, key, head, text);
     if (attempts === undefined) return { kind: "changed" };
     deps.logger.warn("parked record retried and failed", { subscriber, key, topic: head.topic, partition: head.partition, offset: String(head.offset), attempts, ce_id: envelope.id });
