@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Kysely } from "kysely";
 import { advanceVersion } from "@outer-pale/chassis-db";
 import type { ChangeResult, DeleteResult, TxContext, TxExtension, TxState, Trx } from "@outer-pale/chassis-db";
@@ -6,7 +8,7 @@ import { chassisAuditTypes } from "./audit-types.js";
 import { envelopeFromContext } from "./context.js";
 import { compilePayloadSchema } from "./define-event.js";
 import type { DefinedEvent } from "./define-event.js";
-import { auditTopic, auditType, ceDataschema, eventTopic } from "./identities.js";
+import { auditTopic, auditType, ceDataschema, commandTopic, eventTopic, parseType } from "./identities.js";
 import { insertOutbox } from "./publish.js";
 
 /** The type is not declared by this service's `events(...)`. */
@@ -69,6 +71,55 @@ export class InvalidAuditPayloadError extends Error {
   }
 }
 
+/** `trx.command` named a target this service did not declare in `commandTargets` (D-17): the connector would drop the row. */
+export class UndeclaredCommandTargetError extends Error {
+  constructor(target: string) {
+    super(`command target "${target}" is not declared in events({ commandTargets })`);
+    this.name = "UndeclaredCommandTargetError";
+  }
+}
+
+/** The command type is not one of the receiver's command types in its contract package. */
+export class UndeclaredCommandTypeError extends Error {
+  constructor(type: string, target: string) {
+    super(`command type "${type}" has no schema in the contract package of "${target}"`);
+    this.name = "UndeclaredCommandTypeError";
+  }
+}
+
+/** The command payload does not satisfy the receiver's schema; `problems` names each field. */
+export class InvalidCommandPayloadError extends Error {
+  readonly problems: readonly string[];
+  constructor(type: string, rev: number, problems: readonly string[]) {
+    super(`payload for ${type} (receiver's revision ${rev}) is invalid: ${problems.join("; ")}`);
+    this.name = "InvalidCommandPayloadError";
+    this.problems = problems;
+  }
+}
+
+/** Where a command target's contract package keeps its schemas: `<schemasDir>/<ce_type>/<rev>.json`. */
+export interface CommandTarget {
+  readonly schemasDir: string;
+}
+
+/** The highest revision of every command type of `target` found under `schemasDir`. */
+function loadCommandSchemas(target: string, schemasDir: string): Map<string, { rev: number; problems(payload: unknown): string[] }> {
+  const found = new Map<string, { rev: number; problems(payload: unknown): string[] }>();
+  for (const type of readdirSync(schemasDir)) {
+    const parsed = parseType(type);
+    if (parsed?.kind !== "command" || parsed.target !== target) continue;
+    const revs = readdirSync(join(schemasDir, type))
+      .map((f) => /^([1-9][0-9]*)\.json$/.exec(f)?.[1])
+      .filter((r): r is string => r !== undefined)
+      .map(Number);
+    if (revs.length === 0) continue;
+    const rev = Math.max(...revs);
+    const json = JSON.parse(readFileSync(join(schemasDir, type, `${rev}.json`), "utf8")) as Record<string, unknown>;
+    found.set(type, { rev, problems: compilePayloadSchema(json).problems });
+  }
+  return found;
+}
+
 /** What `events(...)` adds to every transaction. */
 export interface EventsTrxExtras {
   /**
@@ -82,6 +133,12 @@ export interface EventsTrxExtras {
    * actor is the subject; there is no aggregate and no version (E7-W-13).
    */
   audit(action: string, major: number, payload: unknown): Promise<void>;
+  /**
+   * Write a command for `target` on `cmd.<target>`, in this transaction. `type` is `<target>.<command>.v<major>`,
+   * `key` is the partition key and `ce_subject`. The payload is checked against the receiver's own schema (highest
+   * revision in its contract package) before the insert. The target must be declared in `commandTargets`.
+   */
+  command(target: string, type: string, key: string, payload: unknown): Promise<void>;
 }
 
 /** The transaction handle of a Db created with `events(...)`. */
@@ -96,7 +153,8 @@ export interface EventsOptions {
   readonly commands?: EventsInput["commands"];
   /** Audit types this service writes, each with its schema. The chassis adds `<service>.audit.discard.v1` itself (D-26). */
   readonly audits?: readonly { readonly type: string; readonly major: number; readonly rev: number; readonly schema: Readonly<Record<string, unknown>> }[];
-  readonly commandTargets?: readonly string[];
+  /** The services this one sends commands to, each with the folder of its contract package's schemas. */
+  readonly commandTargets?: Readonly<Record<string, CommandTarget>>;
   readonly subscriptions?: EventsInput["subscriptions"];
   readonly acceptsCommandsFrom?: readonly string[];
 }
@@ -124,6 +182,8 @@ export function events(options: EventsOptions): Events {
     audits.push(a);
   }
   const auditChecks = new Map(audits.map((a) => [a.type, { rev: a.rev, problems: compilePayloadSchema(a.schema).problems }]));
+
+  const commandSchemas = new Map(Object.entries(options.commandTargets ?? {}).map(([target, t]) => [target, loadCommandSchemas(target, t.schemasDir)]));
 
   const extension: TxExtension = {
     name: "events",
@@ -182,7 +242,30 @@ export function events(options: EventsOptions): Events {
           ...columns,
         });
       };
-      return { publish, audit };
+      const command = async (target: string, type: string, key: string, payload: unknown): Promise<void> => {
+        const schemas = commandSchemas.get(target);
+        if (schemas === undefined) throw new UndeclaredCommandTargetError(target);
+        const declared = schemas.get(type);
+        if (declared === undefined) throw new UndeclaredCommandTypeError(type, target);
+        if (typeof key !== "string" || key === "") throw new Error("command key must be a non-empty string");
+        const problems = declared.problems(payload);
+        if (problems.length > 0) throw new InvalidCommandPayloadError(type, declared.rev, problems);
+        const columns = envelopeFromContext(ctx, options.service);
+        await insertOutbox(trx, {
+          kind: "command",
+          topic: commandTopic(target),
+          aggregatetype: null,
+          aggregateid: key,
+          type,
+          payload,
+          ce_subject: key,
+          ce_dataschema: ceDataschema(options.schemaBase, target, type, declared.rev),
+          ce_tenantid: ctx.caller?.tenant as string,
+          ce_aggregateversion: null,
+          ...columns,
+        });
+      };
+      return { publish, audit, command };
     },
     async beforeCommit(_trx, _ctx, state) {
       const unpublished = state.results.filter((r) => !r.published);
@@ -197,7 +280,7 @@ export function events(options: EventsOptions): Events {
     commands: [...(options.commands ?? [])],
     audits,
     subscriptions: [...(options.subscriptions ?? [])],
-    commandTargets: [...(options.commandTargets ?? [])],
+    commandTargets: Object.keys(options.commandTargets ?? {}),
     acceptsCommandsFrom: [...(options.acceptsCommandsFrom ?? [])],
   };
   return { extension, declaration };
