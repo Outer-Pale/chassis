@@ -7,7 +7,9 @@ import { redrive } from "./redrive.js";
 
 /** What a service gives the redrive CLI: its database (with the `events(...)` extension) and the handlers it subscribes with. */
 export interface RedriveWiring {
-  readonly db: Db;
+  // D-25: any table type, so a service passes its typed Db<DB> with no cast.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly db: Db<any>;
   readonly handlers: readonly (HandlerRegistration | OutsideHandlerRegistration)[];
   /** Called when the command is done. Default: `db.destroy()`. */
   close?(): Promise<void>;

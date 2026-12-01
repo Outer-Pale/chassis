@@ -15,7 +15,9 @@ import { loadSchemas } from "./schemas.js";
 import type { InstalledSchema } from "./schemas.js";
 
 export interface RedriveOptions {
-  readonly db: Db;
+  // D-25: any table type, so a service passes its typed Db<DB> with no cast.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly db: Db<any>;
   /** The subscriber whose parked records are redriven (D-20). */
   readonly subscriber: string;
   /** The partition key whose parked records are redriven. */
@@ -82,7 +84,8 @@ type Step = { readonly kind: "empty" } | { readonly kind: "changed" } | { readon
  * behind it stay parked. A CLI only: no route calls this.
  */
 export async function redrive(options: RedriveOptions): Promise<RedriveResult> {
-  const { db, subscriber, key } = options;
+  const { subscriber, key } = options;
+  const db: Db = options.db;
   const handlers = resolveRedriveHandlers(options.handlers);
   let handled = 0;
   for (;;) {

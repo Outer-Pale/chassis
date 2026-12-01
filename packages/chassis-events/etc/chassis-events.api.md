@@ -140,7 +140,7 @@ export interface Discarded {
 
 // @public (undocumented)
 export interface DiscardOptions {
-    readonly db: Db;
+    readonly db: Db<any>;
     // (undocumented)
     readonly key: string;
     readonly reason?: string;
@@ -438,7 +438,7 @@ export interface RedriveFailure {
 // @public (undocumented)
 export interface RedriveOptions {
     // (undocumented)
-    readonly db: Db;
+    readonly db: Db<any>;
     readonly handlers: readonly (HandlerRegistration | OutsideHandlerRegistration)[];
     readonly key: string;
     readonly subscriber: string;
@@ -454,7 +454,7 @@ export interface RedriveResult {
 export interface RedriveWiring {
     close?(): Promise<void>;
     // (undocumented)
-    readonly db: Db;
+    readonly db: Db<any>;
     // (undocumented)
     readonly handlers: readonly (HandlerRegistration | OutsideHandlerRegistration)[];
 }
@@ -486,7 +486,7 @@ export function startEvents(options: StartEventsOptions): RunningEvents;
 
 // @public (undocumented)
 export interface StartEventsOptions {
-    db: Db;
+    db: Db<any>;
     // (undocumented)
     lifecycle: Lifecycle;
     // Warning: (ae-forgotten-export) The symbol "LoopLogger" needs to be exported by the entry point index.d.ts
@@ -518,7 +518,7 @@ export interface SubscribeKafka {
 // @public (undocumented)
 export interface SubscribeOptions {
     // (undocumented)
-    db: Db;
+    db: Db<any>;
     handlers: (HandlerRegistration | OutsideHandlerRegistration)[];
     // (undocumented)
     kafka: SubscribeKafka;

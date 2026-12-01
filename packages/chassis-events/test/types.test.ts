@@ -1,8 +1,8 @@
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
-import type { ChangeResult } from "@outer-pale/chassis-db";
+import type { ChangeResult, Db } from "@outer-pale/chassis-db";
 import { defineEvent } from "../src/index.js";
-import type { EventsTrx } from "../src/index.js";
+import type { DiscardOptions, EventsTrx, RedriveOptions, RedriveWiring, StartEventsOptions } from "../src/index.js";
 
 const schema = Type.Object({ name: Type.String() });
 
@@ -17,7 +17,22 @@ function compileTimeChecks(trx: EventsTrx, result: ChangeResult): void {
   void trx.publish(result, "sample.example.created.v1", { name: "a" });
 }
 
+type Typed = Db<{ examples: { id: string } }>;
+
+// D-25: a typed Db<DB> goes straight into every exported option that takes a database, with no cast.
+function typedDbChecks(db: Typed, base: Omit<StartEventsOptions, "db">, wiring: Omit<RedriveWiring, "db">): void {
+  const start: StartEventsOptions = { ...base, db };
+  const redriveWiring: RedriveWiring = { ...wiring, db };
+  const redriveOptions: Pick<RedriveOptions, "db"> = { db };
+  const discardOptions: Pick<DiscardOptions, "db"> = { db };
+  void [start, redriveWiring, redriveOptions, discardOptions];
+}
+
 describe("types", () => {
+  it("types: a typed Db<DB> is accepted by startEvents and RedriveWiring (checked by tsc -p tsconfig.test.json)", () => {
+    expect(typeof typedDbChecks).toBe("function");
+  });
+
   it("types: the forbidden calls do not compile (checked by tsc -p tsconfig.test.json)", () => {
     expect(typeof compileTimeChecks).toBe("function");
   });
