@@ -1,0 +1,5 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate preset Setpiece repositories extend (github>Outer-Pale/chassis). minimumReleaseAge matches pnpm's 3 days.",
+  "minimumReleaseAge": "3 days"
+}

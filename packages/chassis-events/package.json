@@ -1,0 +1,35 @@
+{
+  "name": "@outer-pale/chassis-events",
+  "version": "0.1.0",
+  "description": "Chassis events: outbox, inbox and consumers.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Outer-Pale/chassis.git",
+    "directory": "packages/chassis-events"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "publint && attw --pack . --profile esm-only && api-extractor run"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "catalog:",
+    "@microsoft/api-extractor": "catalog:",
+    "@outer-pale/chassis-tsconfig": "workspace:*",
+    "publint": "catalog:",
+    "typescript": "catalog:"
+  }
+}
