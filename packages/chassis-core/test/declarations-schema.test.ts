@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import Value from "typebox/value";
 import { DeclarationsV1, renderDeclarationsSchema } from "../src/declarations/schema.js";
@@ -94,6 +94,61 @@ describe("declarations schema v1", () => {
 
     it("refuses an unknown key inside events", () => {
       expect(Value.Check(DeclarationsV1, withEvents({ ...events(), extra: 1 }))).toBe(false);
+    });
+  });
+
+  describe("calls, authz and acceptsOnBehalfOf (D-10, D-23, D-28)", () => {
+    const authz = () => ({
+      model: "src/authz/model.fga",
+      relations: [{ type: "sample_example", relation: "owner", sensitive: true }],
+    });
+
+    it("calls-item-pattern: refuses a malformed service name, accepts permissions", () => {
+      expect(Value.Check(DeclarationsV1, { ...golden(), calls: ["Not A Service"] })).toBe(false);
+      expect(Value.Check(DeclarationsV1, { ...golden(), calls: ["permissions"] })).toBe(true);
+      expect(Value.Check(DeclarationsV1, { ...golden(), calls: ["permissions", "permissions"] })).toBe(false);
+    });
+
+    it("the committed schema has no maxItems on calls", () => {
+      const schema = JSON.parse(read("../schema/declarations.v1.json"));
+      expect(schema.properties.calls.maxItems).toBeUndefined();
+      expect(schema.properties.authz.additionalProperties).toBe(false);
+    });
+
+    it("accepts a well-formed authz block", () => {
+      expect(Value.Check(DeclarationsV1, { ...golden(), authz: authz() })).toBe(true);
+    });
+
+    it("authz-relation-shape: refuses a relation without sensitive or with an upper-case name", () => {
+      const noFlag = authz();
+      delete (noFlag.relations[0] as { sensitive?: boolean }).sensitive;
+      expect(Value.Check(DeclarationsV1, { ...golden(), authz: noFlag })).toBe(false);
+      const upper = authz();
+      upper.relations[0]!.relation = "Owner";
+      expect(Value.Check(DeclarationsV1, { ...golden(), authz: upper })).toBe(false);
+      const extra = { ...authz(), extra: 1 };
+      expect(Value.Check(DeclarationsV1, { ...golden(), authz: extra })).toBe(false);
+    });
+
+    it("authz-model-path: refuses a model not ending .fga", () => {
+      expect(Value.Check(DeclarationsV1, { ...golden(), authz: { ...authz(), model: "src/authz/model.yaml" } })).toBe(false);
+    });
+
+    it("accepts-on-behalf-of-boolean: refuses a string, accepts true", () => {
+      const bad = golden();
+      bad.http.routes[0].acceptsOnBehalfOf = "yes";
+      expect(Value.Check(DeclarationsV1, bad)).toBe(false);
+      const ok = golden();
+      ok.http.routes[0].acceptsOnBehalfOf = true;
+      expect(Value.Check(DeclarationsV1, ok)).toBe(true);
+    });
+
+    it("old-declarations-valid: the golden sample and every fixture still validate unchanged", () => {
+      expect(Value.Check(DeclarationsV1, golden())).toBe(true);
+      const dir = new URL("./fixtures/declarations/", import.meta.url);
+      for (const f of readdirSync(dir)) {
+        if (f.endsWith(".json")) expect(Value.Check(DeclarationsV1, JSON.parse(readFileSync(new URL(f, dir), "utf8"))), f).toBe(true);
+      }
     });
   });
 });

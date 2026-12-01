@@ -23,6 +23,25 @@ const Route = Type.Object(
     ]),
     public: Type.Literal(false),
     idempotent: Type.Boolean(),
+    // Only the permissions service may set this (D-23); the generator and chassis-http refuse it elsewhere.
+    acceptsOnBehalfOf: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+const Authz = Type.Object(
+  {
+    model: Type.String({ pattern: "^[^\\s]+\\.fga$" }),
+    relations: Type.Array(
+      Type.Object(
+        {
+          type: Type.String({ pattern: "^[a-z][a-z0-9_]*$" }),
+          relation: Type.String({ pattern: "^[a-z][a-z0-9_]*$" }),
+          sensitive: Type.Boolean(),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );
@@ -100,7 +119,7 @@ export const DeclarationsV1 = Type.Object(
     secrets: Type.Array(Type.String({ pattern: "^[a-z][a-z0-9_-]*$" }), {
       uniqueItems: true,
     }),
-    calls: Type.Array(Type.Unknown(), { maxItems: 0 }),
+    calls: Type.Array(Type.String({ pattern: serviceName }), { uniqueItems: true }),
     database: Type.Optional(
       Type.Object(
         { poolMax: Type.Integer({ minimum: 1, maximum: 100 }) },
@@ -108,6 +127,7 @@ export const DeclarationsV1 = Type.Object(
       ),
     ),
     events: Type.Optional(Events),
+    authz: Type.Optional(Authz),
   },
   {
     additionalProperties: false,
@@ -116,6 +136,8 @@ export const DeclarationsV1 = Type.Object(
   },
 );
 
+/** The `authz` block of a declarations document (D-10, D-20, D-29). */
+export type AuthzDeclaration = Static<typeof Authz>;
 /** The `events` block of a declarations document. */
 export type EventsDeclaration = Static<typeof Events>;
 export type EventTypeDeclaration = Static<typeof EventType>;

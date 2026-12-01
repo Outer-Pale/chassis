@@ -2,10 +2,52 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "authz": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "pattern": "^[^\\s]+\\.fga$",
+          "type": "string"
+        },
+        "relations": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "relation": {
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              "sensitive": {
+                "type": "boolean"
+              },
+              "type": {
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "relation",
+              "sensitive"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "model",
+        "relations"
+      ],
+      "type": "object"
+    },
     "calls": {
-      "items": {},
-      "maxItems": 0,
-      "type": "array"
+      "items": {
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
     },
     "database": {
       "additionalProperties": false,
@@ -208,6 +250,9 @@
           "items": {
             "additionalProperties": false,
             "properties": {
+              "acceptsOnBehalfOf": {
+                "type": "boolean"
+              },
               "auth": {
                 "anyOf": [
                   {

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { TObject } from "typebox";
 import { describeConfig } from "./config/describe.js";
 import { ConfigError, loadConfig, type LoadConfigOptions, type LoadedConfig } from "./config/load.js";
-import type { DeclarationsV1, EventsDeclaration } from "./declarations/schema.js";
+import type { AuthzDeclaration, DeclarationsV1, EventsDeclaration } from "./declarations/schema.js";
 import { PLATFORM_INDEX_PATH, readPlatformIndex, type PlatformIndex } from "./platform-index.js";
 import { installDrain } from "./lifecycle/drain.js";
 import { lifecycle, type Lifecycle } from "./lifecycle/state.js";
@@ -35,6 +35,12 @@ export interface RevisionSchema {
   schema: EventSchema;
 }
 
+/**
+ * What `authz()` hands to `defineService` (D-10, D-13, D-28): the services this one
+ * calls for permissions, its model module and every relation it checks.
+ */
+export type AuthzInput = AuthzDeclaration & { calls: readonly string[] };
+
 export interface DefineServiceOptions<S extends TObject> {
   /** The service name, written to every log line and the declarations. */
   name: string;
@@ -48,6 +54,8 @@ export interface DefineServiceOptions<S extends TObject> {
   database?: { poolMax: number };
   /** The events this service publishes and receives (D-14). Omit for a service without events. */
   events?: EventsInput;
+  /** The authz registration. Adds `calls` and the `authz` block, and needs `permissions` among the events command targets (D-13). */
+  authz?: AuthzInput;
 }
 
 export interface StartedService<S extends TObject> {
@@ -108,6 +116,11 @@ export function defineService<S extends TObject>(options: DefineServiceOptions<S
       throw new Error(`subscriber ${sub.subscriber} must start with "${options.name}." (D-20)`);
     }
   }
+  if (options.authz !== undefined && !(options.events?.commandTargets ?? []).includes("permissions")) {
+    throw new Error(
+      `${options.name} registers authz() but its events declaration has no "permissions" command target; pass the authz() fragment into events({ commandTargets }) (D-13)`,
+    );
+  }
   const env = (): Readonly<Record<string, string | undefined>> => options.config.env ?? process.env;
 
   const load = (): LoadedConfig<S> => {
@@ -149,13 +162,17 @@ export function defineService<S extends TObject>(options: DefineServiceOptions<S
             callers: r.callers,
             public: false as const,
             idempotent: r.idempotent,
+            ...(r.acceptsOnBehalfOf === undefined ? {} : { acceptsOnBehalfOf: r.acceptsOnBehalfOf }),
           })),
         },
         uses: [...uses],
         secrets: [...(options.config.secrets ?? [])],
-        calls: [],
+        calls: [...new Set(options.authz?.calls ?? [])].sort(),
         ...(options.database === undefined ? {} : { database: { poolMax: options.database.poolMax } }),
         ...(options.events === undefined ? {} : { events: withoutSchemas(options.events) }),
+        ...(options.authz === undefined
+          ? {}
+          : { authz: { model: options.authz.model, relations: structuredClone(options.authz.relations) } }),
       };
     },
     schemas() {
