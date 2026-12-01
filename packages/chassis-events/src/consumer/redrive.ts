@@ -98,6 +98,7 @@ export async function redrive(options: RedriveOptions): Promise<RedriveResult> {
       const ran = await runOutside({ db, subscriber, partitionKey: key, envelope, message, handle: outside, finish: parkedFinish(subscriber, key, head), parkedHead: head });
       if (ran.kind === "handled" || ran.kind === "duplicate") handled += 1;
       else if (ran.kind === "failed") return { handled, failure: { topic: head.topic, partition: head.partition, offset: head.offset, ceId: envelope.id, reason: ran.failure instanceof Error ? ran.failure.message : String(ran.failure) } };
+      else if (ran.kind === "behind") throw new Error("unreachable: a parked head is never behind");
       continue;
     }
     let started = false;

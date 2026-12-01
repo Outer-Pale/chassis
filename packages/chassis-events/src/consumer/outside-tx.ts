@@ -108,8 +108,8 @@ export interface OutsideRun {
   readonly handle: OutsideHandler;
   readonly finish: Finish;
   /**
-   * Set by the retry timer and redrive: the record is this parked head. It does not wait behind itself, and it is
-   * only run while its parked row still exists under the lock. The live consumer path leaves this unset, so it keeps
+   * Set by the retry timer and redrive: the record is the first parked record of its key. It does not wait behind the
+   * records parked after it, and it is only run while its parked row still exists under the lock. The live consumer path leaves this unset, so it keeps
    * waiting behind any parked record of its key.
    */
   readonly parkedHead?: ParkedPosition;
@@ -149,13 +149,6 @@ async function commitWithAudit(run: OutsideRun, audit: CommitAudit): Promise<voi
   });
 }
 
-/** The parked-row check: any parked row of the key, except the head being retried. */
-function behindQuery(run: OutsideRun, lockArgs: string[]): [string, unknown[]] {
-  const head = run.parkedHead;
-  if (head === undefined) return ["select 1 from chassis_parked where subscriber = $1 and partition_key = $2 limit 1", lockArgs];
-  return ["select 1 from chassis_parked where subscriber = $1 and partition_key = $2 and not (topic = $3 and kafka_partition = $4 and kafka_offset = $5) limit 1", [...lockArgs, head.topic, head.partition, head.offset.toString()]];
-}
-
 /**
  * Runs an `outsideTransaction` handler (design checkpoint 4.2, E7-C-9). The caller has already done the delivery
  * count, sender, schema, parked-key and inbox-read checks. This takes the key's lock as a session lock on a dedicated
@@ -183,7 +176,9 @@ export async function runOutside(run: OutsideRun): Promise<OutsideResult> {
         result = { kind: "duplicate" };
       } else if (run.parkedHead !== undefined && (await conn.query("select 1 from chassis_parked where subscriber = $1 and partition_key = $2 and topic = $3 and kafka_partition = $4 and kafka_offset = $5", [...lockArgs, run.parkedHead.topic, run.parkedHead.partition, run.parkedHead.offset.toString()])).rows.length === 0) {
         result = { kind: "changed" };
-      } else if ((await conn.query(...behindQuery(run, lockArgs))).rows.length > 0) {
+      } else if (run.parkedHead === undefined && (await conn.query("select 1 from chassis_parked where subscriber = $1 and partition_key = $2 limit 1", lockArgs)).rows.length > 0) {
+        // A live record waits behind any parked record of its key. A parked head is the first of its key (new rows are
+        // parked after it), and the check above found its row still there, so nothing is ahead of it.
         result = { kind: "behind" };
       } else {
         let committed = false;
