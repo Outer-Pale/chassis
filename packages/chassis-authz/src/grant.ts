@@ -119,7 +119,11 @@ export async function directGrant(deps: DirectGrantDeps, ctx: object, body: Gran
       remainingMs: waitMs - (now() - started) + MARGIN_MS,
     });
     return res.status >= 200 && res.status < 300 ? undefined : `status ${res.status}`;
-  })().catch((error: unknown) => (error instanceof Error ? error.name : "error"));
+  })().catch((error: unknown) => {
+    // An error's name and HTTP status only: messages may carry upstream text, and nothing here may carry the token.
+    const status = (error as { status?: unknown }).status;
+    return typeof status === "number" ? `status ${status}` : error instanceof Error ? error.name : "error";
+  });
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<string>((resolve) => {
     timer = setTimeout(() => resolve("timeout"), waitMs);

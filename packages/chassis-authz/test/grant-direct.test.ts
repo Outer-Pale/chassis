@@ -68,7 +68,7 @@ describe("directGrant", () => {
     const logger = memoryLogger();
     await expect(directGrant({ ...clients, logger }, request(), BODY)).resolves.toBeUndefined();
     expect(logger.lines).toHaveLength(1);
-    expect(logger.lines[0]?.fields).toMatchObject({ code: GRANT_DIRECT_FAILED, target: "permissions" });
+    expect(logger.lines[0]?.fields).toMatchObject({ code: GRANT_DIRECT_FAILED, target: "permissions", reason: "status 503" });
     // Never the token.
     expect(JSON.stringify(logger.lines)).not.toContain(TOKEN);
   });
