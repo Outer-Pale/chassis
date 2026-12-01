@@ -4,8 +4,98 @@
 
 ```ts
 
+import { Static } from 'typebox';
+import Type from 'typebox';
+
 // @public
-export const chassisEvents: "@outer-pale/chassis-events";
+export function auditTopic(service: string): string;
+
+// @public
+export function auditType(service: string, action: string, majorVersion: number): string;
+
+// @public
+export function buildHeaders(envelope: Envelope): HeaderRecord;
+
+// @public
+export function ceDataschema(schemaBase: string, service: string, ceType: string, rev: number): string;
+
+// @public
+export function commandTopic(target: string): string;
+
+// @public
+export function commandType(target: string, command: string, majorVersion: number): string;
+
+// @public (undocumented)
+export type Envelope = Static<typeof EnvelopeSchema>;
+
+// @public
+export const EnvelopeSchema: Type.TObject<{
+    id: Type.TString;
+    source: Type.TString;
+    type: Type.TString;
+    specversion: Type.TLiteral<"1.0">;
+    subject: Type.TString;
+    time: Type.TString;
+    dataschema: Type.TString;
+    tenantid: Type.TString;
+    aggregateversion: Type.TInteger;
+    correlationid: Type.TString;
+    causationid: Type.TOptional<Type.TString>;
+    traceparent: Type.TOptional<Type.TString>;
+    authtype: Type.TString;
+    authid: Type.TString;
+    authclaims: Type.TString;
+}>;
+
+// @public
+export function eventTopic(service: string, aggregate: string): string;
+
+// @public
+export function eventType(service: string, aggregate: string, verb: string, majorVersion: number): string;
+
+// @public (undocumented)
+export type HeaderRecord = Record<string, string>;
+
+// @public (undocumented)
+export type ParsedType = {
+    kind: "event";
+    service: string;
+    aggregate: string;
+    verb: string;
+    major: number;
+} | {
+    kind: "command";
+    target: string;
+    command: string;
+    major: number;
+} | {
+    kind: "audit";
+    service: string;
+    action: string;
+    major: number;
+};
+
+// @public
+export function parseType(ceType: string): ParsedType | undefined;
+
+// @public
+export function readHeaders(headers: Map<Buffer, Buffer>): ReadHeadersResult;
+
+// @public (undocumented)
+export type ReadHeadersResult = {
+    ok: true;
+    envelope: Envelope;
+} | {
+    ok: false;
+    missing: string[];
+    invalid: string[];
+};
+
+// @public
+export function toCloudEvent(envelope: Envelope, data: unknown): Record<string, unknown>;
+
+// @public
+export function toKafkaHeaders(record: HeaderRecord): Map<Buffer, Buffer>;
 
 // (No @packageDocumentation comment for this package)
 
