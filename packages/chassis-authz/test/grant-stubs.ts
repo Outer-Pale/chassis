@@ -15,14 +15,20 @@ export interface StubCall {
 
 export type PermissionsMode = "ok" | "503" | "hang";
 
-/** A stub edge-auth (service tokens) and a stub permissions (`/v1/grants`) on node:http, sharing one call log. */
+/** How the stub permissions answers `/v1/revokes`. */
+export type RevokeMode = "ok" | "503" | "403";
+
+/** A stub edge-auth (service tokens) and a stub permissions (`/v1/grants`, `/v1/revokes`) on node:http, sharing one call log. */
 export interface GrantStubs {
   readonly calls: StubCall[];
   mode: PermissionsMode;
+  revokeMode: RevokeMode;
   readonly edgeAuthUrl: string;
   readonly permissionsUrl: string;
   /** Hook run when permissions gets a grant it answers 204 to (the CI tests write the tuple into a fake OpenFGA here). */
   onGrant?: (body: Record<string, unknown>) => void;
+  /** Hook run when permissions gets a revoke it answers 204 to. */
+  onRevoke?: (body: Record<string, unknown>) => void | Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -63,7 +69,12 @@ async function listen(handle: (call: StubCall, respond: (status: number, body?: 
 
 export async function startGrantStubs(): Promise<GrantStubs> {
   const calls: StubCall[] = [];
-  const stubs: { mode: PermissionsMode; onGrant?: (body: Record<string, unknown>) => void } = { mode: "ok" };
+  const stubs: {
+    mode: PermissionsMode;
+    revokeMode: RevokeMode;
+    onGrant?: (body: Record<string, unknown>) => void;
+    onRevoke?: (body: Record<string, unknown>) => void | Promise<void>;
+  } = { mode: "ok", revokeMode: "ok" };
   const edge = await listen((call, respond) => {
     calls.push(call);
     if (call.method === "POST" && call.path === "/v1/service-tokens") respond(200, { access_token: TOKEN, expires_in: 60 });
@@ -71,6 +82,11 @@ export async function startGrantStubs(): Promise<GrantStubs> {
   });
   const permissions = await listen((call, respond) => {
     calls.push(call);
+    if (call.method === "POST" && call.path === "/v1/revokes") {
+      if (stubs.revokeMode === "503") return respond(503, { type: "about:blank", status: 503, code: "unavailable", retryable: true });
+      if (stubs.revokeMode === "403") return respond(403, { type: "about:blank", status: 403, code: "forbidden", retryable: false });
+      return void Promise.resolve(stubs.onRevoke?.(call.body as Record<string, unknown>)).then(() => respond(204));
+    }
     if (call.method !== "POST" || call.path !== "/v1/grants") return respond(404);
     if (stubs.mode === "hang") return;
     if (stubs.mode === "503") return respond(503, { type: "about:blank", status: 503, code: "unavailable", retryable: true });

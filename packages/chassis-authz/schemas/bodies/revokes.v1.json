@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "POST /v1/revokes body",
+  "description": "The body chassis-authz sends to permissions' POST /v1/revokes before the request's transaction opens, with a service-context token (D-14, D-16). `version` is the row's stored version plus one, never taken from If-Match; `key` is sha256 of the canonical JSON of the request's Idempotency-Key, the object, the relation and the subject, so a retried request sends an identical revoke. `onBehalfOf` (the person, a UUID) is read and removed by chassis-http before the body is validated on a route that declares acceptsOnBehalfOf (05-07).",
+  "type": "object",
+  "required": ["object", "relation", "user", "version", "key"],
+  "properties": {
+    "object": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 256,
+      "pattern": "^[^:#@\\s]+:[^#@\\s]+$"
+    },
+    "relation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "pattern": "^[^:#@\\s]+$"
+    },
+    "user": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 512,
+      "pattern": "^[^:#\\s]+:[^#\\s]+$"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 2
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 512 }
+      }
+    },
+    "onBehalfOf": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "additionalProperties": false
+}
