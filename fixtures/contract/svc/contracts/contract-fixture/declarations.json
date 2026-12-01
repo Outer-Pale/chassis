@@ -1,0 +1,62 @@
+{
+  "calls": [],
+  "events": {
+    "acceptsCommandsFrom": [],
+    "aggregates": [
+      "example"
+    ],
+    "audits": [],
+    "commandTargets": [],
+    "commands": [],
+    "schemaBase": "https://schemas.example.test/contract-fixture",
+    "subscriptions": [],
+    "types": [
+      {
+        "aggregate": "example",
+        "kind": "state",
+        "major": 1,
+        "rev": 1,
+        "type": "contract-fixture.example.created.v1"
+      }
+    ]
+  },
+  "http": {
+    "port": 8080,
+    "routes": [
+      {
+        "auth": "internal",
+        "callers": "person",
+        "idempotent": true,
+        "method": "GET",
+        "path": "/v1/examples",
+        "public": false,
+        "timeoutMs": 15000
+      },
+      {
+        "auth": "internal",
+        "callers": "person",
+        "idempotent": true,
+        "method": "GET",
+        "path": "/v1/examples/{id}",
+        "public": false,
+        "timeoutMs": 15000
+      },
+      {
+        "auth": "internal",
+        "callers": "person",
+        "idempotent": true,
+        "method": "POST",
+        "path": "/v1/examples",
+        "public": false,
+        "timeoutMs": 15000
+      }
+    ]
+  },
+  "schemaVersion": 1,
+  "secrets": [],
+  "service": {
+    "chassisVersion": "0.1.5",
+    "name": "contract-fixture"
+  },
+  "uses": []
+}

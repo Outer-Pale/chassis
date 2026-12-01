@@ -1,0 +1,62 @@
+name: pages-fixture
+
+# Proves pages.yml without deploying (E7-S-4, test half): the site built from fixtures/pages holds every committed
+# revision at /<svc>/<ce_type>/<rev>.json byte for byte, and nothing else under the service folders.
+# A deploy is guarded by refs/heads/main in pages.yml itself and is checked on the real site after the first merge.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/pages.yml
+      - .github/workflows/pages-fixture.yml
+      - fixtures/pages/**
+
+permissions: {}
+
+jobs:
+  site:
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      deploy: false
+      working-directory: fixtures/pages
+
+  check:
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: github-pages
+          path: artifact
+      - name: Every committed revision is in the built site, byte for byte, and nothing else
+        run: |
+          set -euo pipefail
+          mkdir site
+          tar -xf "$(find artifact -name artifact.tar | head -1)" -C site
+          expected=$(cd fixtures/pages/contracts && find . -path '*/schemas/*' -type f | sed -E 's#^\./([^/]+)/schemas/(.*)$#\1/\2#' | LC_ALL=C sort)
+          n=0
+          while IFS= read -r p; do
+            svc=${p%%/*}
+            src="fixtures/pages/contracts/$svc/schemas/${p#*/}"
+            cmp -- "$src" "site/$p" || { echo "::error::$p differs from $src"; exit 1; }
+            n=$((n + 1))
+          done <<< "$expected"
+          actual=$(cd site && find svc-a svc-b -type f | LC_ALL=C sort)
+          if [ "$actual" != "$expected" ]; then
+            diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") || true
+            echo "::error::the service folders of the site hold other files than the committed revisions"
+            exit 1
+          fi
+          want=$(printf '%s\n' "$expected" | sed 's#^#/#' | jq -R . | jq -s .)
+          [ "$(jq -c . site/index.json)" = "$(printf '%s' "$want" | jq -c .)" ] || { echo "::error::index.json does not list exactly the revisions"; exit 1; }
+          echo "PASS pages: $n revisions byte-identical"

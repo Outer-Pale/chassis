@@ -32,7 +32,7 @@ jobs:
         run: |
           bad=$(grep -rhE '^[[:space:]]*-?[[:space:]]*uses:' .github/workflows \
             | grep -vE '@[0-9a-f]{40}' \
-            | grep -vE 'uses: \./\.github/workflows/release\.yml$' || true)
+            | grep -vE 'uses: \./\.github/workflows/(release|pages)\.yml$' || true)
           if [ -n "$bad" ]; then
             echo "::error::unpinned uses:"; echo "$bad"; exit 1
           fi

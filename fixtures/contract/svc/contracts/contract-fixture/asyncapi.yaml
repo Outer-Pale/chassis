@@ -1,0 +1,26 @@
+asyncapi: 3.1.0
+channels:
+  ev.contract-fixture.example:
+    address: ev.contract-fixture.example
+    messages:
+      contract-fixture.example.created.v1:
+        name: contract-fixture.example.created.v1
+        payload:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+          required:
+            - id
+            - name
+          type: object
+info:
+  title: contract-fixture events
+  version: 1.0.0
+operations:
+  publish.example:
+    action: send
+    channel:
+      $ref: "#/channels/ev.contract-fixture.example"
