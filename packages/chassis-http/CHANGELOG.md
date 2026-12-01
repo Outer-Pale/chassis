@@ -1,5 +1,25 @@
 # @outer-pale/chassis-http
 
+## 0.1.4
+
+### Patch Changes
+
+- 9020d37: Declarations v1 gain an optional `database: { poolMax }` field, and `defineService` takes a matching `database` option. A route's `idempotent` becomes `'required' | 'optional' | 'none'`: POST, PUT, PATCH and DELETE routes without it are refused at start-up, and `'none'` is allowed only on none-internal routes or in `permissions`. The declarations still record `idempotent` as a boolean.
+- 01bcbab: `setEtag(reply, version)` and `ifMatch(request)`: a read sends a strong `ETag`, and a change without `If-Match` is 428 `precondition-required`, a weak, list, `*` or non-numeric one 412 `precondition-failed`. The error handler answers errors carrying the structural `Symbol.for("chassis.problem")` marker (4xx only) as Problems, and `installDeadline` sets the absolute deadline on `request[Symbol.for("chassis.deadline")]` for `db.tx`. `CHASSIS_PROBLEM` and `CHASSIS_DEADLINE` are exported.
+- ab2b25f: Idempotency, read side. `http({ ..., db })` takes an idempotency store (chassis-db's `createIdempotencyStore(db)`); with it, a change route declared `idempotent: 'required'` or `'optional'` checks `Idempotency-Key` (`^[A-Za-z0-9_-]{16,128}$`, else 400). A missing key on a `required` route is 400 `idempotency-key-required`. A stored response for the same tenant, `sub`, `client_id`, route template and key replays with its status, body, `ETag`, `Location` and `Content-Type` and the handler does not run; the same key with a different method, route, params, query or body (canonical SHA-256) is 422 `idempotency-key-reused`. A 2xx response is stored in the handler's own `db.tx` transaction through `Symbol.for("chassis.tx.hooks")` on the request: the value the `db.tx` callback returns is the stored body (jsonb, so a replay is equal JSON). `@outer-pale/chassis-db` is an optional peer dependency of chassis-http and is never imported at run time.
+- 5e55416: Idempotency, write side. The key row is now the first statement of the handler's `db.tx` transaction, inserted under `lock_timeout` 100 ms (the setting is read first and restored after). A twin of a still-running request fails the insert with `55P03` and is answered 409 `idempotency-in-progress`; a twin that committed after this request's short read fails it with `23505`, and is answered with the stored response, or 422 `idempotency-key-reused` when the request differs. A 2xx fills in the response on that row; any other response, a throw or a rollback leaves no row, so the key can be used again. `trx.afterCommit` work runs after the commit and before the response on idempotent routes too. A second `db.tx` on one idempotent request throws `SecondTransactionError`. The idempotency store now has `begin`, `complete` and `release` in place of `insert` (the store was not yet released).
+- 5234aaa: `/readyz` runs readiness checks registered on the lifecycle (`addReadinessCheck`, `readinessChecks`, the `ReadinessCheck` type) within a 1 s bound each, and answers 503 `{ status, failing: [names] }` when one fails. chassis-db's `databaseReady` and `createDb({ lifecycle, migrations: { serviceDir } })` register a `database` check: the database answers as `<db>_app` and `chassis_migrations` and `pgmigrations` hold every migration file shipped with the code (ahead is fine; nothing is written, so a service never migrates on start-up).
+- Updated dependencies [762fea0]
+- Updated dependencies [9020d37]
+- Updated dependencies [68aca63]
+- Updated dependencies [bb0bf62]
+- Updated dependencies [ab2b25f]
+- Updated dependencies [5e55416]
+- Updated dependencies [5234aaa]
+- Updated dependencies [2fdc826]
+  - @outer-pale/chassis-db@0.1.4
+  - @outer-pale/chassis-core@0.1.4
+
 ## 0.1.3
 
 ### Patch Changes
