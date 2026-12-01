@@ -2,12 +2,13 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Db } from "@outer-pale/chassis-db";
 import type { HandlerRegistration } from "./loop.js";
+import type { OutsideHandlerRegistration } from "./outside-tx.js";
 import { redrive } from "./redrive.js";
 
 /** What a service gives the redrive CLI: its database (with the `events(...)` extension) and the handlers it subscribes with. */
 export interface RedriveWiring {
   readonly db: Db;
-  readonly handlers: readonly HandlerRegistration[];
+  readonly handlers: readonly (HandlerRegistration | OutsideHandlerRegistration)[];
   /** Called when the command is done. Default: `db.destroy()`. */
   close?(): Promise<void>;
 }

@@ -5,6 +5,8 @@ import { alreadyHandled, recordHandled } from "./inbox.js";
 import { keyLock } from "./lock.js";
 import { handlerKey } from "./loop.js";
 import type { ConsumedMessage, HandlerRegistration, ResolvedHandler } from "./loop.js";
+import { resolveRegistration } from "./outside-tx.js";
+import type { OutsideHandlerRegistration } from "./outside-tx.js";
 import { messageContext } from "./message-context.js";
 import { UNKNOWN_COMMAND_ERROR } from "./park.js";
 import { HEAD_ORDER, HEAD_SELECT, deleteParked, headIn, rowOf, samePosition } from "./retry.js";
@@ -19,7 +21,7 @@ export interface RedriveOptions {
   /** The partition key whose parked records are redriven. */
   readonly key: string;
   /** The same registrations the subscriber runs with: a record is handled by (topic, type), after its schema check. */
-  readonly handlers: readonly HandlerRegistration[];
+  readonly handlers: readonly (HandlerRegistration | OutsideHandlerRegistration)[];
 }
 
 /** The record redrive stopped at, still parked. */
@@ -39,7 +41,7 @@ export interface RedriveResult {
 }
 
 /** Compiles the registrations' schema checks, as `subscribe` does. */
-export function resolveRedriveHandlers(registrations: readonly HandlerRegistration[]): Map<string, ResolvedHandler> {
+export function resolveRedriveHandlers(registrations: readonly (HandlerRegistration | OutsideHandlerRegistration)[]): Map<string, ResolvedHandler> {
   const schemasByDir = new Map<string, Map<string, InstalledSchema>>();
   const resolved = new Map<string, ResolvedHandler>();
   for (const h of registrations) {
@@ -52,7 +54,7 @@ export function resolveRedriveHandlers(registrations: readonly HandlerRegistrati
     }
     const schema = installed.get(h.type);
     if (schema === undefined) throw new Error(`no schema revision for ${h.type} under ${h.schemas}`);
-    resolved.set(key, { handle: h.handle, problems: schema.problems });
+    resolved.set(key, resolveRegistration(h, schema.problems));
   }
   return resolved;
 }

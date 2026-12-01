@@ -1,0 +1,5 @@
+---
+"@outer-pale/chassis-events": patch
+---
+
+`subscribe` gains `outsideTransaction` mode for a handler registered with `mode: "outsideTransaction"`. The chassis does the delivery count, sender, schema, parked-key and inbox checks first, then takes the key's lock as a session lock on a dedicated connection from `db.session` (no transaction is held across the handler's external calls) and calls `handle({ message, commit, connection })`. `commit(connection?, { audit? })` writes the inbox row and deletes the delivery row in one transaction on the connection given (or the lock connection); with `audit: { action, major?, payload }` the audit outbox row is written in that same transaction through the service's `trx.audit` (a Db made with `events(...)`). A handler that returns without calling `commit` has failed and is parked, like one that throws. The retry timer and `redrive` do not run these handlers yet: they fail the attempt with a stated reason. New exported types `OutsideHandlerRegistration`, `OutsideHandler`, `OutsideInput`, `OutsideCommit` and `CommitAudit`.

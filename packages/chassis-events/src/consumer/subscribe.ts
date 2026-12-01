@@ -7,6 +7,8 @@ import { kafkaOptions } from "../kafka.js";
 import { parseTopic } from "./checks.js";
 import { StoppedError, handleRecord, handlerKey } from "./loop.js";
 import type { HandlerRegistration, LoopLogger, LoopStep, RawRecord, ResolvedHandler } from "./loop.js";
+import { resolveRegistration } from "./outside-tx.js";
+import type { OutsideHandlerRegistration } from "./outside-tx.js";
 import { loadSchemas } from "./schemas.js";
 import type { InstalledSchema } from "./schemas.js";
 import type { RecordPosition } from "./delivery.js";
@@ -15,6 +17,7 @@ import { createRetrier, realClock } from "./retry.js";
 import type { RetryOptions } from "./retry.js";
 
 export type { ConsumedMessage, Handler, HandlerRegistration } from "./loop.js";
+export type { CommitAudit, OutsideCommit, OutsideHandler, OutsideHandlerRegistration, OutsideInput } from "./outside-tx.js";
 
 /** How to reach Kafka. Without `username` the connection is PLAINTEXT (tests); with it, SCRAM-SHA-512 (D-08). */
 export interface SubscribeKafka {
@@ -33,7 +36,7 @@ export interface SubscribeOptions {
    * Handlers, chosen by (topic, type). Each names the directory of the sender's contract schemas
    * (`<dir>/<ce_type>/<rev>.json`); a record is checked against the highest revision of its type before it is handled.
    */
-  handlers: HandlerRegistration[];
+  handlers: (HandlerRegistration | OutsideHandlerRegistration)[];
   /** The platform index: required when `topics` has a `cmd.` topic, for its declared senders. */
   platformIndex?: PlatformIndex;
   kafka: SubscribeKafka;
@@ -92,7 +95,7 @@ function resolveHandlers(options: SubscribeOptions): Map<string, ResolvedHandler
     }
     const schema = installed.get(h.type);
     if (schema === undefined) throw new Error(`no schema revision for ${h.type} under ${h.schemas}`);
-    resolved.set(key, { handle: h.handle, problems: schema.problems });
+    resolved.set(key, resolveRegistration(h, schema.problems));
   }
   return resolved;
 }

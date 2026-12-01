@@ -11,6 +11,8 @@ import type { ParkReason, ParkedRecord } from "./park.js";
 import { messageContext } from "./message-context.js";
 import { parseTopic, senderCheck } from "./checks.js";
 import { EVENT_CODES } from "./codes.js";
+import { finishDelivery, runOutside } from "./outside-tx.js";
+import type { OutsideHandler } from "./outside-tx.js";
 
 /** One consumed record, as a handler sees it. */
 export interface ConsumedMessage {
@@ -49,6 +51,8 @@ export interface HandlerRegistration {
 /** A registration with its schema checker ready. */
 export interface ResolvedHandler {
   readonly handle: Handler;
+  /** Set for a handler in `outsideTransaction` mode (then `handle` only fails; see outside-tx.ts). */
+  readonly outside?: OutsideHandler;
   problems(payload: unknown): string[];
 }
 
@@ -107,6 +111,11 @@ interface ParkedHere {
   readonly kind: "parked";
   readonly reason: ParkReason;
   readonly message: string;
+}
+
+/** The checks passed and the handler runs in `outsideTransaction` mode: no transaction is held while it works. */
+interface RunOutside {
+  readonly kind: "outside";
 }
 
 /** The per-delivery state of one record: the delivery count is taken once, however often the record is retried in place. */
@@ -191,9 +200,9 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
   // Steps 2 to 4: one transaction in the record's tenant with the message context, under the key's lock.
   let handlerStarted = false;
   let failure: unknown;
-  let outcome: Outcome | ParkedHere | undefined;
+  let outcome: Outcome | ParkedHere | RunOutside | undefined;
   try {
-    outcome = await deps.db.tx(messageContext(envelope), async (trx): Promise<Outcome | ParkedHere> => {
+    outcome = await deps.db.tx(messageContext(envelope), async (trx): Promise<Outcome | ParkedHere | RunOutside> => {
       await keyLock(trx, deps.subscriber, partitionKey);
       deps.onStep?.("inbox-read");
       if (await alreadyHandled(trx, deps.subscriber, envelope.source, envelope.id)) {
@@ -216,6 +225,8 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
         await writeParked(trx, parkedRecord(problem.message));
         return { kind: "parked", reason: problem.reason, message: problem.message };
       }
+      // outsideTransaction mode: the checks above are done; the handler runs after this transaction ends.
+      if (handler!.outside !== undefined) return { kind: "outside" };
       deps.onStep?.("handler");
       handlerStarted = true;
       await handler!.handle(trx, message);
@@ -230,6 +241,21 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
     failure = error;
   }
 
+  if (typeof outcome === "object" && outcome.kind === "outside") {
+    deps.onStep?.("handler");
+    const ran = await runOutside({ db: deps.db, subscriber: deps.subscriber, partitionKey, envelope, message, handle: handler!.outside!, finish: finishDelivery(at) });
+    if (ran.kind === "handled" || ran.kind === "duplicate") return ran.kind;
+    // The session lock is released here, so parking (which takes the key's transaction lock) cannot wait on itself.
+    if (ran.kind === "behind") {
+      const text = "behind a parked record of the same key";
+      if (!(await parkWithRetry(deps, parkedRecord(text), ids))) return "duplicate";
+      deps.logger.warn("record parked", { code: CODE_OF.behind, reason: "behind", ...ids });
+      deps.onParked?.(partitionKey);
+      return "parked";
+    }
+    failure = ran.failure;
+  }
+
   if (failure !== undefined) {
     const text = failure instanceof Error ? failure.message : String(failure);
     const parked = await parkWithRetry(deps, parkedRecord(text), ids);
@@ -240,6 +266,7 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
     return "parked";
   }
   if (typeof outcome === "string") return outcome;
+  if (outcome!.kind !== "parked") throw new Error("unreachable outcome");
   deps.logger.warn("record parked", { code: CODE_OF[outcome!.reason], reason: outcome!.reason, ...ids });
   // One exception report at the first park of a record; a record appended behind another is not a new failure.
   if (outcome!.reason !== "behind") deps.report?.(new Error(outcome!.message), CODE_OF[outcome!.reason], envelope);
