@@ -22,7 +22,7 @@ const whoami: RouteDeclaration = {
   path: "/v1/whoami",
   auth: "internal",
   callers: "person",
-  idempotent: true,
+  idempotent: "optional",
   schema: { response: { 200: callerBody } },
   handler: (request) => ({
     sub: request.caller.sub,

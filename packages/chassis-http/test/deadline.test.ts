@@ -14,7 +14,7 @@ async function build(handler: RouteDeclaration["handler"], extra: Partial<RouteD
     path: "/v1/x",
     auth: "internal",
     callers: "person",
-    idempotent: true,
+    idempotent: "optional",
     schema: { response: { 200: ok } },
     handler,
     ...extra,

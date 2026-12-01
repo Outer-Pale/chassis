@@ -83,6 +83,9 @@ export interface HttpOptions {
 }
 
 // @public
+export type Idempotency = "required" | "optional" | "none";
+
+// @public
 export function installDeadline(app: FastifyInstance): void;
 
 // @public
@@ -122,6 +125,9 @@ export interface OpenApiInput {
     // (undocumented)
     routes: readonly RouteDeclaration[];
 }
+
+// @public
+export const PERMISSIONS_SERVICE = "permissions";
 
 // @public
 export const Problem: Type.TObject<{
@@ -181,10 +187,11 @@ export function renderOpenApi(input: OpenApiInput): string;
 export function requestSignal(request: FastifyRequest): AbortSignal;
 
 // @public
-export interface RouteDeclaration extends Omit<RouteMeta, "timeoutMs"> {
+export interface RouteDeclaration extends Omit<RouteMeta, "timeoutMs" | "idempotent"> {
     bodyLimit?: number;
     // (undocumented)
     handler: (request: FastifyRequest, reply: FastifyReply) => unknown;
+    idempotent?: Idempotency;
     // (undocumented)
     schema: RouteSchemas;
     timeoutMs?: number;

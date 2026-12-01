@@ -10,7 +10,7 @@ export const routes: RouteDeclaration[] = [
     path: "/v1/examples/{id}",
     auth: "internal",
     callers: "person",
-    idempotent: true,
+    idempotent: "optional",
     schema: {
       params: Type.Object({ id: Type.String() }),
       response: { 200: Type.Object({ id: Type.String() }) },

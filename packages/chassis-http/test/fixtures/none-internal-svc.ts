@@ -13,7 +13,7 @@ const routes: RouteDeclaration[] = [
     path: "/.well-known/jwks.json",
     auth: "none-internal",
     callers: "service",
-    idempotent: true,
+    idempotent: "optional",
     schema: { response: { 200: Type.Object({ keys: Type.Array(Type.String()) }) } },
     handler: () => ({ keys: [] }),
   },
