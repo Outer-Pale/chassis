@@ -75,6 +75,20 @@ export interface DefinedEvent {
 // @public
 export function defineEvent(definition: EventDefinition): DefinedEvent;
 
+// @public
+export const DISCARD_ACTION = "discard";
+
+// @public
+export const DiscardAuditSchema: Type.TObject<{
+    subscriber: Type.TString;
+    partitionKey: Type.TString;
+    topic: Type.TString;
+    kafkaPartition: Type.TInteger;
+    kafkaOffset: Type.TInteger;
+    ceId: Type.TString;
+    reason: Type.TOptional<Type.TString>;
+}>;
+
 // @public (undocumented)
 export type Envelope = Static<typeof EnvelopeSchema>;
 
@@ -129,8 +143,12 @@ export interface EventsOptions {
     readonly acceptsCommandsFrom?: readonly string[];
     // (undocumented)
     readonly aggregates: readonly string[];
-    // (undocumented)
-    readonly audits?: EventsInput["audits"];
+    readonly audits?: readonly {
+        readonly type: string;
+        readonly major: number;
+        readonly rev: number;
+        readonly schema: Readonly<Record<string, unknown>>;
+    }[];
     // (undocumented)
     readonly commands?: EventsInput["commands"];
     // (undocumented)
@@ -149,6 +167,7 @@ export type EventsTrx<DB = unknown> = Trx<DB> & EventsTrxExtras;
 
 // @public
 export interface EventsTrxExtras {
+    audit(action: string, major: number, payload: unknown): Promise<void>;
     publish(result: ChangeResult | DeleteResult, type: string, payload: unknown): Promise<void>;
 }
 
@@ -160,6 +179,13 @@ export function eventType(service: string, aggregate: string, verb: string, majo
 
 // @public (undocumented)
 export type HeaderRecord = Record<string, string>;
+
+// @public
+export class InvalidAuditPayloadError extends Error {
+    constructor(type: string, rev: number, problems: readonly string[]);
+    // (undocumented)
+    readonly problems: readonly string[];
+}
 
 // @public
 export class InvalidEventPayloadError extends Error {
@@ -234,6 +260,11 @@ export function toCloudEvent(envelope: Envelope, data: unknown): Record<string, 
 
 // @public
 export function toKafkaHeaders(record: HeaderRecord): Map<Buffer, Buffer>;
+
+// @public
+export class UndeclaredAuditTypeError extends Error {
+    constructor(type: string);
+}
 
 // @public
 export class UndeclaredEventTypeError extends Error {

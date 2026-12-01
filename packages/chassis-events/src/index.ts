@@ -14,8 +14,10 @@ export { buildHeaders, readHeaders, toKafkaHeaders, type HeaderRecord, type Read
 export { defineEvent, type DefinedEvent, type EventDefinition } from "./define-event.js";
 export {
   ChangeWithoutEventError,
+  InvalidAuditPayloadError,
   InvalidEventPayloadError,
   NotAResultOfThisTransactionError,
+  UndeclaredAuditTypeError,
   UndeclaredEventTypeError,
   WrongAggregateError,
   events,
@@ -25,3 +27,4 @@ export {
   type EventsTrxExtras,
 } from "./events.js";
 export { MESSAGE_CONTEXT, NoActorError, envelopeFromContext, type ContextColumns, type MessageContext } from "./context.js";
+export { DISCARD_ACTION, DiscardAuditSchema } from "./audit-types.js";

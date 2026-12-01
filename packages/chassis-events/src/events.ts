@@ -2,9 +2,11 @@ import type { Kysely } from "kysely";
 import { advanceVersion } from "@outer-pale/chassis-db";
 import type { ChangeResult, DeleteResult, TxContext, TxExtension, TxState, Trx } from "@outer-pale/chassis-db";
 import type { EventsInput } from "@outer-pale/chassis-core";
+import { chassisAuditTypes } from "./audit-types.js";
 import { envelopeFromContext } from "./context.js";
+import { compilePayloadSchema } from "./define-event.js";
 import type { DefinedEvent } from "./define-event.js";
-import { ceDataschema, eventTopic } from "./identities.js";
+import { auditTopic, auditType, ceDataschema, eventTopic } from "./identities.js";
 import { insertOutbox } from "./publish.js";
 
 /** The type is not declared by this service's `events(...)`. */
@@ -49,6 +51,24 @@ export class ChangeWithoutEventError extends Error {
   }
 }
 
+/** `trx.audit` was given an action and major that this service does not declare in `audits`. */
+export class UndeclaredAuditTypeError extends Error {
+  constructor(type: string) {
+    super(`audit type "${type}" is not declared in events({ audits })`);
+    this.name = "UndeclaredAuditTypeError";
+  }
+}
+
+/** The audit payload does not satisfy the declared revision's schema; `problems` names each field. */
+export class InvalidAuditPayloadError extends Error {
+  readonly problems: readonly string[];
+  constructor(type: string, rev: number, problems: readonly string[]) {
+    super(`payload for ${type} (revision ${rev}) is invalid: ${problems.join("; ")}`);
+    this.name = "InvalidAuditPayloadError";
+    this.problems = problems;
+  }
+}
+
 /** What `events(...)` adds to every transaction. */
 export interface EventsTrxExtras {
   /**
@@ -57,6 +77,11 @@ export interface EventsTrxExtras {
    * version (OQ-4).
    */
   publish(result: ChangeResult | DeleteResult, type: string, payload: unknown): Promise<void>;
+  /**
+   * Write an audit record for `<service>.audit.<action>.v<major>` on `audit.<service>`, in this transaction. The
+   * actor is the subject; there is no aggregate and no version (E7-W-13).
+   */
+  audit(action: string, major: number, payload: unknown): Promise<void>;
 }
 
 /** The transaction handle of a Db created with `events(...)`. */
@@ -69,7 +94,8 @@ export interface EventsOptions {
   readonly aggregates: readonly string[];
   readonly types: readonly DefinedEvent[];
   readonly commands?: EventsInput["commands"];
-  readonly audits?: EventsInput["audits"];
+  /** Audit types this service writes, each with its schema. The chassis adds `<service>.audit.discard.v1` itself (D-26). */
+  readonly audits?: readonly { readonly type: string; readonly major: number; readonly rev: number; readonly schema: Readonly<Record<string, unknown>> }[];
   readonly commandTargets?: readonly string[];
   readonly subscriptions?: EventsInput["subscriptions"];
   readonly acceptsCommandsFrom?: readonly string[];
@@ -90,6 +116,14 @@ export function events(options: EventsOptions): Events {
     if (!options.aggregates.includes(def.aggregate)) throw new Error(`event type "${def.type}" names aggregate "${def.aggregate}", which is not in aggregates`);
     byType.set(def.type, def);
   }
+
+  const audits = [...chassisAuditTypes(options.service)];
+  for (const a of options.audits ?? []) {
+    if (audits.some((d) => d.type === a.type)) throw new Error(`audit type "${a.type}" is declared twice`);
+    if (!a.type.startsWith(`${options.service}.audit.`)) throw new Error(`audit type "${a.type}" must start with "${options.service}.audit."`);
+    audits.push(a);
+  }
+  const auditChecks = new Map(audits.map((a) => [a.type, { rev: a.rev, problems: compilePayloadSchema(a.schema).problems }]));
 
   const extension: TxExtension = {
     name: "events",
@@ -127,7 +161,28 @@ export function events(options: EventsOptions): Events {
         });
         state.markPublished(current);
       };
-      return { publish };
+      const audit = async (action: string, major: number, payload: unknown): Promise<void> => {
+        const type = auditType(options.service, action, major);
+        const declared = auditChecks.get(type);
+        if (declared === undefined) throw new UndeclaredAuditTypeError(type);
+        const problems = declared.problems(payload);
+        if (problems.length > 0) throw new InvalidAuditPayloadError(type, declared.rev, problems);
+        const columns = envelopeFromContext(ctx, options.service);
+        await insertOutbox(trx, {
+          kind: "audit",
+          topic: auditTopic(options.service),
+          aggregatetype: null,
+          aggregateid: columns.ce_authid,
+          type,
+          payload,
+          ce_subject: columns.ce_authid,
+          ce_dataschema: ceDataschema(options.schemaBase, options.service, type, declared.rev),
+          ce_tenantid: ctx.caller?.tenant as string,
+          ce_aggregateversion: null,
+          ...columns,
+        });
+      };
+      return { publish, audit };
     },
     async beforeCommit(_trx, _ctx, state) {
       const unpublished = state.results.filter((r) => !r.published);
@@ -140,7 +195,7 @@ export function events(options: EventsOptions): Events {
     aggregates: [...options.aggregates],
     types: options.types.map((t) => ({ type: t.type, aggregate: t.aggregate, kind: t.kind, major: t.major, rev: t.rev, schema: t.schema })),
     commands: [...(options.commands ?? [])],
-    audits: [...(options.audits ?? [])],
+    audits,
     subscriptions: [...(options.subscriptions ?? [])],
     commandTargets: [...(options.commandTargets ?? [])],
     acceptsCommandsFrom: [...(options.acceptsCommandsFrom ?? [])],
