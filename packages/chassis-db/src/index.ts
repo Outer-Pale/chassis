@@ -9,3 +9,5 @@ export { NotFoundError, SecondAggregateError, VersionConflictError } from "./cha
 export type { ChangeOptions, ChangeResult, DeleteResult } from "./change.js";
 export { MigrationDivergedError, migrate, migrateOptionsFromEnv } from "./migrate/run.js";
 export type { MigrateEnvOptions, MigrateOptions, MigrateResult } from "./migrate/run.js";
+export { createIdempotencyStore } from "./idempotency.js";
+export type { IdempotencyStore, StoredIdempotency } from "./idempotency.js";

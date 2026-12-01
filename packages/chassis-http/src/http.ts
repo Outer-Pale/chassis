@@ -9,6 +9,7 @@ import type { TSchema } from "typebox";
 import { installErrorHandler } from "./error-handler.js";
 import { createInternalTokenVerifier, internalTokenHook, type VerifierOptions } from "./auth/verify.js";
 import { installDeadline } from "./deadline.js";
+import { idempotencyPreHandler, type IdempotencyStore } from "./idempotency.js";
 import { problem } from "./problem.js";
 import { HEALTH_PATHS, registerHealth } from "./health.js";
 import { DEFAULT_TIMEOUT_MS, RouteError, checkRoutes, fastifyPath, type RouteDeclaration } from "./routes.js";
@@ -28,6 +29,12 @@ export interface HttpOptions {
   auth: VerifierOptions;
   /** Defaults to the process-wide lifecycle. */
   lifecycle?: Lifecycle;
+  /**
+   * Where idempotency keys are kept: chassis-db's `createIdempotencyStore(db)`. With it, every change route
+   * declared `idempotent: 'required'` or `'optional'` replays or refuses by `Idempotency-Key`. Without it
+   * (a service with no database, such as edge-auth) the header is not looked at.
+   */
+  db?: IdempotencyStore;
 }
 
 const CONNECTION_TIMEOUT_MS = 10_000;
@@ -151,13 +158,16 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
 
   installErrorHandler(app, options.logger);
   registerHealth(app, state);
+  const store = options.db;
   for (const r of options.routes) {
+    const keyed = store !== undefined && r.method !== "GET" && (r.idempotent === "required" || r.idempotent === "optional");
     app.route({
       method: r.method,
       url: fastifyPath(r.path),
       schema: { ...r.schema },
       bodyLimit: r.bodyLimit ?? 1_048_576,
       config: { timeoutMs: r.timeoutMs ?? DEFAULT_TIMEOUT_MS, auth: r.auth } as Record<string, unknown>,
+      ...(keyed ? { preHandler: idempotencyPreHandler(store, { method: r.method, path: r.path, idempotent: r.idempotent as "required" | "optional" }) } : {}),
       handler: r.handler,
     });
   }

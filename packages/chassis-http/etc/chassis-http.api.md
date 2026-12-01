@@ -39,6 +39,9 @@ export const CHASSIS_DEADLINE: unique symbol;
 export const CHASSIS_PROBLEM: unique symbol;
 
 // @public
+export const CHASSIS_TX_HOOKS: unique symbol;
+
+// @public
 export function chassisErrorHandler(logger: ChassisLogger): (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => FastifyReply;
 
 // @public
@@ -80,6 +83,7 @@ export function http(options: HttpOptions): Promise<FastifyInstance>;
 // @public (undocumented)
 export interface HttpOptions {
     auth: VerifierOptions;
+    db?: IdempotencyStore;
     lifecycle?: Lifecycle;
     // (undocumented)
     logger: ChassisLogger;
@@ -90,6 +94,42 @@ export interface HttpOptions {
 
 // @public
 export type Idempotency = "required" | "optional" | "none";
+
+// @public
+export const IDEMPOTENCY_KEY_PATTERN: RegExp;
+
+// @public
+export interface IdempotencyRecord extends IdempotencyScope {
+    // (undocumented)
+    request_hash: string;
+    // (undocumented)
+    response_body: unknown;
+    // (undocumented)
+    response_headers: Readonly<Record<string, string>>;
+    // (undocumented)
+    response_status: number;
+}
+
+// @public
+export interface IdempotencyScope {
+    // (undocumented)
+    caller_sub: string;
+    // (undocumented)
+    client_id: string;
+    // (undocumented)
+    key: string;
+    route: string;
+    // (undocumented)
+    tenant_id: string;
+}
+
+// @public
+export interface IdempotencyStore {
+    // (undocumented)
+    insert(trx: unknown, record: IdempotencyRecord): Promise<void>;
+    // (undocumented)
+    read(scope: IdempotencyScope): Promise<StoredResponse | undefined>;
+}
 
 // @public
 export function ifMatch(request: FastifyRequest): number;
@@ -227,6 +267,18 @@ export interface RouteSchemas {
 
 // @public
 export function setEtag(reply: FastifyReply, version: number | bigint | string): FastifyReply;
+
+// @public
+export interface StoredResponse {
+    // (undocumented)
+    request_hash: string;
+    // (undocumented)
+    response_body: unknown;
+    // (undocumented)
+    response_headers: Readonly<Record<string, string>> | null;
+    // (undocumented)
+    response_status: number | null;
+}
 
 // @public
 export interface VerifierOptions {

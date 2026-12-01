@@ -43,6 +43,12 @@ export class NoTenantError extends Error {
 export type TxFn<DB = unknown> = <T>(ctx: TxContext, fn: (trx: Trx<DB>) => Promise<T>) => Promise<T>;
 
 const DEADLINE = Symbol.for("chassis.deadline");
+const HOOKS = Symbol.for("chassis.tx.hooks");
+
+/** What chassis-http puts on the request under `Symbol.for("chassis.tx.hooks")` (D-04): `after` runs in the transaction, before the commit. */
+interface TxHooks {
+  after?: (trx: unknown, result: unknown) => void | Promise<void>;
+}
 
 export function makeTx<DB>(kysely: Kysely<DB>, defaultTimeoutMs: number): TxFn<DB> {
   return async (ctx, fn) => {
@@ -63,7 +69,12 @@ export function makeTx<DB>(kysely: Kysely<DB>, defaultTimeoutMs: number): TxFn<D
           after.push(f);
         },
       };
-      return fn(Object.assign(trx, extras) as Trx<DB>);
+      const handle = Object.assign(trx, extras) as Trx<DB>;
+      const value = await fn(handle);
+      // The request's own hook (chassis-http's idempotency store) writes in this transaction; a throw rolls it back.
+      const hooks = ctx[HOOKS] as TxHooks | undefined;
+      if (typeof hooks?.after === "function") await hooks.after(handle, value);
+      return value;
     });
     // The transaction has committed here; a rollback threw above and never reaches this loop.
     for (const f of after) await f();
