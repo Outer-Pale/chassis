@@ -1,5 +1,7 @@
+import type { Lifecycle } from "@outer-pale/chassis-core";
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
+import { databaseReady } from "./ready.js";
 import { dbName } from "./settings.js";
 import type { DbSettings } from "./settings.js";
 import { makeTx } from "./tx.js";
@@ -26,6 +28,10 @@ export interface CreateDbOptions {
   role?: "app" | "owner";
   /** Receives idle-client errors. Defaults to writing one line to stderr. */
   onError?: (error: Error) => void;
+  /** With `migrations`, `/readyz` fails while the database is down or a migration track is behind. */
+  lifecycle?: Lifecycle;
+  /** Where the migration files shipped with the service are (`<serviceDir>/migrations`). */
+  migrations?: { serviceDir: string };
 }
 
 /** Build the pool (as `<db>_app`, named after the service) behind Kysely. */
@@ -46,9 +52,11 @@ export function createDb<DB = unknown>(opts: CreateDbOptions): Db<DB> {
   // An idle client that errors would otherwise be an unhandled 'error' event and crash the process.
   pool.on("error", opts.onError ?? ((e) => process.stderr.write(`chassis-db: idle client error: ${e.message}\n`)));
   const kysely = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
-  return {
+  const result: Db<DB> = {
     tx: makeTx<DB>(kysely, settings.defaultStatementTimeoutMs),
     pool,
     destroy: () => kysely.destroy(),
   };
+  if (opts.lifecycle && opts.migrations) opts.lifecycle.addReadinessCheck("database", databaseReady(result, opts.migrations));
+  return result;
 }
