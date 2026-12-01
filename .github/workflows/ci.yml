@@ -27,6 +27,11 @@ jobs:
         run: pnpm build
       - name: publint, attw and API Extractor (an unreported export fails)
         run: pnpm check
+      - name: Entry points list exports by name (no star re-exports)
+        run: |
+          if grep -rEn "^export +\* +from|^export +\* +as" packages/*/src; then
+            echo "::error::list exports by name (spec REQ-2.2)"; exit 1
+          fi
       - name: Expected failure, a TypeScript enum is refused
         run: |
           if out=$(pnpm exec tsc --noEmit -p test/fixtures/tsconfig.json 2>&1); then

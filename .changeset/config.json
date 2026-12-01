@@ -1,0 +1,22 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.1.1/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [
+    [
+      "@outer-pale/chassis-tsconfig",
+      "@outer-pale/chassis-eslint-config",
+      "@outer-pale/chassis-core",
+      "@outer-pale/chassis-http",
+      "@outer-pale/chassis-db",
+      "@outer-pale/chassis-events",
+      "@outer-pale/chassis-authz",
+      "@outer-pale/chassis-testing"
+    ]
+  ],
+  "linked": [],
+  "access": "restricted",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": []
+}

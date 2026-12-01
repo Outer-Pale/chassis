@@ -1,7 +1,6 @@
 {
   "name": "@outer-pale/chassis-core",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Chassis core: configuration, logging, telemetry and service lifecycle.",
   "type": "module",
   "license": "UNLICENSED",
@@ -33,5 +32,13 @@
   "dependencies": {
     "typebox": "catalog:",
     "yaml": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Outer-Pale/chassis.git",
+    "directory": "packages/chassis-core"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
   }
 }

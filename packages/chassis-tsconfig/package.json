@@ -1,11 +1,21 @@
 {
   "name": "@outer-pale/chassis-tsconfig",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Shared TypeScript configuration for chassis packages and services.",
   "type": "module",
-  "files": ["tsconfig.json"],
+  "files": [
+    "tsconfig.json"
+  ],
   "exports": {
     "./tsconfig.json": "./tsconfig.json"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Outer-Pale/chassis.git",
+    "directory": "packages/chassis-tsconfig"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "license": "UNLICENSED"
 }

@@ -1,0 +1,117 @@
+name: publish
+
+# Publishes every chassis package whose version is not yet on GitHub Packages.
+# Versions are bumped in the release PR with `pnpm changeset version` (fixed group, so all eight move together).
+# Each tarball is packed once, attested, then that same file is published, so the attested digest is the registry's.
+# GitHub Packages does not support npm's --provenance, so provenance is the build attestation (spec REQ-2.9).
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      published: ${{ steps.pack.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          registry-url: https://npm.pkg.github.com
+          scope: "@outer-pale"
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm build
+      - name: Pack the packages whose version is not on the registry yet
+        id: pack
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          published=0
+          for dir in packages/*/; do
+            name=$(jq -r .name "$dir/package.json")
+            version=$(jq -r .version "$dir/package.json")
+            if [ -n "$(npm view "$name@$version" version --registry=https://npm.pkg.github.com 2>/dev/null)" ]; then
+              echo "skip $name@$version (already published)"
+              continue
+            fi
+            echo "pack $name@$version"
+            (cd "$dir" && pnpm pack --pack-destination "$RUNNER_TEMP/tarballs")
+            published=$((published + 1))
+          done
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance for each tarball
+        if: steps.pack.outputs.published != '0'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/tarballs/*.tgz
+      - name: Publish the attested tarballs
+        if: steps.pack.outputs.published != '0'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for tgz in "$RUNNER_TEMP"/tarballs/*.tgz; do
+            echo "publish $tgz"
+            npm publish "$tgz" --registry=https://npm.pkg.github.com
+          done
+
+  verify-published:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          registry-url: https://npm.pkg.github.com
+          scope: "@outer-pale"
+      - name: Each published package is on the registry, attested, and fails verification when changed
+        run: |
+          reg=https://npm.pkg.github.com
+          work=$(mktemp -d)
+          fail=0
+          for name in $(jq -r '.fixed[0][]' .changeset/config.json); do
+            version=$(jq -r .version "packages/${name#@outer-pale/}/package.json")
+            spec="$name@$version"
+            got=$(npm view "$spec" version --registry="$reg") || { echo "FAIL $spec: npm view"; fail=1; continue; }
+            [ "$got" = "$version" ] || { echo "FAIL $spec: registry says '$got'"; fail=1; continue; }
+            file=$(npm pack "$spec" --registry="$reg" --pack-destination "$work" --json | jq -r '.[0].filename')
+            if ! gh attestation verify "$work/$file" --repo Outer-Pale/chassis; then
+              echo "FAIL $spec: attestation does not verify"; fail=1; continue
+            fi
+            cp "$work/$file" "$work/changed-$file"
+            printf 'x' >> "$work/changed-$file"
+            if gh attestation verify "$work/changed-$file" --repo Outer-Pale/chassis; then
+              echo "FAIL $spec: a changed tarball still verifies"; fail=1; continue
+            fi
+            echo "published-check $spec ok"
+          done
+          exit $fail

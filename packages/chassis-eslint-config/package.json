@@ -1,10 +1,11 @@
 {
   "name": "@outer-pale/chassis-eslint-config",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Shared flat ESLint configuration for chassis packages and services.",
   "type": "module",
-  "files": ["index.js"],
+  "files": [
+    "index.js"
+  ],
   "exports": {
     ".": "./index.js"
   },
@@ -17,5 +18,14 @@
   "devDependencies": {
     "eslint": "catalog:",
     "typescript": "catalog:"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Outer-Pale/chassis.git",
+    "directory": "packages/chassis-eslint-config"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "license": "UNLICENSED"
 }

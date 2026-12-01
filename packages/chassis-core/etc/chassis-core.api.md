@@ -9,7 +9,7 @@ import type { TObject } from 'typebox';
 import Type from 'typebox';
 
 // @public
-export const chassisVersion = "0.0.0";
+export const chassisVersion = "0.1.0";
 
 // @public
 export class ConfigError extends Error {

@@ -13,6 +13,7 @@ allowBuilds: {}
 
 catalog:
   "@arethetypeswrong/cli": ^0.18.5
+  "@changesets/cli": ^3.1.0
   "@microsoft/api-extractor": ^7.60.2
   "@types/node": ^26.0.0
   eslint: ^10.16.0
