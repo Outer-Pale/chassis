@@ -13,7 +13,8 @@
     "registry": "https://npm.pkg.github.com"
   },
   "files": [
-    "dist"
+    "dist",
+    "migrations"
   ],
   "exports": {
     ".": {
@@ -40,6 +41,7 @@
   "dependencies": {
     "@outer-pale/chassis-core": "workspace:*",
     "kysely": "0.29.9",
+    "node-pg-migrate": "9.0.0",
     "pg": "8.23.1",
     "typebox": "catalog:"
   }
