@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-testing",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Chassis testing: token minter, conformance suite and a Postgres 18 test fixture.",
   "type": "module",
   "license": "UNLICENSED",

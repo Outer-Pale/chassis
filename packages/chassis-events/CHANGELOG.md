@@ -1,5 +1,12 @@
 # @outer-pale/chassis-events
 
+## 0.1.8
+
+### Patch Changes
+
+- @outer-pale/chassis-core@0.1.8
+  - @outer-pale/chassis-db@0.1.8
+
 ## 0.1.7
 
 ### Patch Changes
