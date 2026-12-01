@@ -1,0 +1,42 @@
+import type { Outbound } from "@outer-pale/chassis-core";
+import { openFgaHttp } from "./openfga-http.js";
+import type { TupleKey } from "./openfga-http.js";
+import type { AuthzSettingsType } from "./settings.js";
+
+export type { TupleKey } from "./openfga-http.js";
+
+/**
+ * How long one write may take when the caller gives no time left. The same ceiling as a check (`MAX_CHECK_MS`).
+ */
+export const WRITE_WAIT_MS = 3_000;
+
+export interface WriteDeps {
+  /** An outbound client with an `openfga` target, so the breaker and bulkhead apply. */
+  readonly outbound: Outbound;
+  /** The loaded `authz` settings: store and model. */
+  readonly settings: AuthzSettingsType;
+  /** The OpenFGA preshared key. Never logged. */
+  readonly key: string;
+}
+
+export interface RelationshipWrite {
+  readonly op: "grant" | "revoke";
+  readonly tuple: TupleKey;
+  /** Milliseconds left for the call. Defaults to {@link WRITE_WAIT_MS}. */
+  readonly remainingMs?: number;
+}
+
+/**
+ * Apply one relationship to OpenFGA (D-21): a grant writes the tuple with `on_duplicate: "ignore"`, a revoke deletes it
+ * with `on_missing: "ignore"`, so applying the stored op again is harmless. Anything that is not a valid answer throws a
+ * 503 Problem with `retryable: true` (504 when the time is spent); nothing is swallowed.
+ *
+ * This is `@outer-pale/chassis-authz/write`, the one way to write relationships, and the shared lint config allows it only
+ * in the service named `permissions` (D-19).
+ */
+export async function writeRelationship(deps: WriteDeps, write: RelationshipWrite): Promise<void> {
+  const http = openFgaHttp({ outbound: deps.outbound, storeId: deps.settings.storeId, modelId: deps.settings.modelId, key: deps.key });
+  const remaining = write.remainingMs ?? WRITE_WAIT_MS;
+  if (write.op === "grant") await http.write({ writes: [write.tuple] }, remaining);
+  else await http.write({ deletes: [write.tuple] }, remaining);
+}

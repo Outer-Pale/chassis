@@ -9,3 +9,5 @@ export { AuthzSettings, OPENFGA_KEY_SECRET } from "./settings.js";
 export type { AuthzSettingsType } from "./settings.js";
 export { GRANT_COMMAND, GRANT_DIRECT_FAILED, GRANT_WAIT_MS, PERMISSIONS_SCHEMAS_DIR, objectType } from "./grant.js";
 export type { GrantBody, GrantLogger, GrantOptions, GrantTrxExtras } from "./grant.js";
+export { PENDING_REVOKES, REVOKE_WAIT_MS, RevokeUntouchedError, revokeKey } from "./revoke.js";
+export type { Revoke, RevokeBody, RevokeOptions, RevokeTarget } from "./revoke.js";

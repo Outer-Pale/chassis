@@ -13,6 +13,8 @@ import type { GrantLogger } from "./grant.js";
 import { compareModule, readModuleRelations } from "./model-module.js";
 import { openFgaHttp } from "./openfga-http.js";
 import { createRefusalWindow, recordRefusal } from "./refusal.js";
+import { checkRevokesTouched, createRevoke, storedVersionReader } from "./revoke.js";
+import type { Revoke } from "./revoke.js";
 import type { RefusalCounter } from "./refusal.js";
 import type { AuthzSettingsType } from "./settings.js";
 
@@ -53,8 +55,17 @@ export interface Authz extends Checks {
   readonly declaration: AuthzInput;
   /** Spread into `events({...})`: declares `<svc>.audit.refusal.v1` (D-11) and the `permissions` command target (D-13). Merge your own `audits` and `commandTargets` with it. */
   readonly eventsOptions: AuthzEventsOptions;
-  /** Pass to `createDb({ extensions })` with the events extension: adds `trx.grant` (see {@link GrantTrxExtras}). */
+  /**
+   * Pass to `createDb({ extensions })` with the events extension: adds `trx.grant` (see {@link GrantTrxExtras}) and, at
+   * commit, fails a transaction that does not change an aggregate `revoke` was called on for its request.
+   */
   readonly extension: TxExtension;
+  /**
+   * Revoke `relation` for `user` on one aggregate row, in a route before `db.tx` (D-14): Idempotency-Key and `If-Match`
+   * required, the stored version read and compared, then `POST /v1/revokes` at that version plus one. Throws the
+   * request's Problem when anything fails, so the change never happens without its revoke. Needs `useDb` and `tokens`.
+   */
+  readonly revoke: Revoke;
   /**
    * The service's database, built with the events extension that took `eventsOptions`. `require` writes its refusal
    * audit through it; a refusal before this is called is an error.
@@ -94,18 +105,37 @@ export function authz(options: AuthzOptions): Authz {
       throw error;
     }
   });
+  const declared = new Set(options.relations.map((r) => `${r.type}#${r.relation}`));
+  const grants = grantExtension({
+    service: options.service,
+    declared,
+    outbound: options.outbound,
+    tokens: options.tokens,
+    logger: options.logger,
+    markWrite: (ctx) => checks.markWrite(ctx),
+  });
+  const revoke = createRevoke({
+    service: options.service,
+    declared,
+    outbound: options.outbound,
+    tokens: options.tokens,
+    versions: () => {
+      if (db === undefined) throw new Error(`${options.service}: authz.revoke was called before authz.useDb(db)`);
+      return storedVersionReader(db);
+    },
+    markWrite: (ctx) => checks.markWrite(ctx),
+  });
   return {
     ...checks,
     declaration: { calls: ["permissions"], model: options.model, relations: structuredClone(options.relations) },
     eventsOptions: { audits: [refusalAuditType(options.service)], commandTargets: { permissions: { schemasDir: PERMISSIONS_SCHEMAS_DIR } } },
-    extension: grantExtension({
-      service: options.service,
-      declared: new Set(options.relations.map((r) => `${r.type}#${r.relation}`)),
-      outbound: options.outbound,
-      tokens: options.tokens,
-      logger: options.logger,
-      markWrite: (ctx) => checks.markWrite(ctx),
-    }),
+    extension: {
+      ...grants,
+      async beforeCommit(_trx, ctx, state) {
+        checkRevokesTouched(ctx, state);
+      },
+    },
+    revoke,
     useDb(d) {
       db = d;
     },

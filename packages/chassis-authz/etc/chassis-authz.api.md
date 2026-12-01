@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { Aggregate } from '@outer-pale/chassis-db';
 import type { AuthzInput } from '@outer-pale/chassis-core';
 import type { ChangeResult } from '@outer-pale/chassis-db';
 import type { CommandTarget } from '@outer-pale/chassis-events';
@@ -20,6 +21,7 @@ export interface Authz extends Checks {
     readonly declaration: AuthzInput;
     readonly eventsOptions: AuthzEventsOptions;
     readonly extension: TxExtension;
+    readonly revoke: Revoke;
     useDb(db: Db<any>): void;
 }
 
@@ -131,6 +133,9 @@ export function objectType(service: string, aggregate: string): string;
 export const OPENFGA_KEY_SECRET = "openfga-key";
 
 // @public
+export const PENDING_REVOKES: unique symbol;
+
+// @public
 export const PERMISSIONS_SCHEMAS_DIR: string;
 
 // @public
@@ -172,6 +177,60 @@ export type RefusalReason = "denied" | "other-tenant" | "no-subject";
 
 // @public
 export const REFUSALS_COUNTER = "chassis.authz.refusals";
+
+// @public
+export type Revoke = (request: object, target: RevokeTarget, options: RevokeOptions) => Promise<void>;
+
+// @public
+export const REVOKE_WAIT_MS = 3000;
+
+// @public
+export interface RevokeBody {
+    // (undocumented)
+    readonly actor: {
+        readonly type: string;
+        readonly id: string;
+    };
+    readonly key: string;
+    // (undocumented)
+    readonly object: string;
+    // (undocumented)
+    readonly relation: string;
+    // (undocumented)
+    readonly user: string;
+    readonly version: number;
+}
+
+// @public
+export function revokeKey(idempotencyKey: string, object: string, relation: string, subject: string): string;
+
+// @public (undocumented)
+export interface RevokeOptions {
+    readonly relation: string;
+    readonly user: string;
+}
+
+// @public
+export interface RevokeTarget {
+    // (undocumented)
+    readonly aggregate: Aggregate;
+    // (undocumented)
+    readonly id: string;
+}
+
+// @public
+export class RevokeUntouchedError extends Error {
+    // (undocumented)
+    readonly [PROBLEM]: {
+        readonly status: 500;
+        readonly code: "internal-error";
+    };
+    constructor(aggregate: string, id: string);
+    // (undocumented)
+    readonly aggregate: string;
+    // (undocumented)
+    readonly id: string;
+}
 
 // (No @packageDocumentation comment for this package)
 
