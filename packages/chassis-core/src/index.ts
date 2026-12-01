@@ -18,4 +18,13 @@ export type { Drainer, Lifecycle, ReadinessCheck } from "./lifecycle/state.js";
 export { DRAIN_DEADLINE_MS, installDrain } from "./lifecycle/drain.js";
 export type { InstallDrainOptions } from "./lifecycle/drain.js";
 export { defineService } from "./define-service.js";
-export type { DefineServiceOptions, RouteMeta, Service, StartedService } from "./define-service.js";
+export type {
+  DefineServiceOptions,
+  EventSchema,
+  EventsInput,
+  RevisionSchema,
+  RouteMeta,
+  Service,
+  StartedService,
+} from "./define-service.js";
+export { buildAsyncApi, renderAsyncApi } from "./declarations/asyncapi.js";

@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
+    "@asyncapi/parser": "catalog:",
     "@microsoft/api-extractor": "catalog:",
     "@outer-pale/chassis-tsconfig": "workspace:*",
     "@types/node": "catalog:",

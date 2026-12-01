@@ -9,6 +9,11 @@ import { Static } from 'typebox';
 import type { TObject } from 'typebox';
 import Type from 'typebox';
 
+// Warning: (ae-forgotten-export) The symbol "Doc" needs to be exported by the entry point index.d.ts
+//
+// @public
+export function buildAsyncApi(declarations: DeclarationsV1, schemas: readonly RevisionSchema[]): Doc;
+
 // @public (undocumented)
 export type ChassisLogger = Logger;
 
@@ -121,7 +126,7 @@ export interface DefineServiceOptions<S extends TObject> {
     database?: {
         poolMax: number;
     };
-    events?: EventsDeclaration;
+    events?: EventsInput;
     // (undocumented)
     http: {
         port?: number;
@@ -141,10 +146,26 @@ export const DRAIN_DEADLINE_MS = 20000;
 // @public
 export type Drainer = () => Promise<void> | void;
 
+// @public
+export type EventSchema = Readonly<Record<string, unknown>>;
+
 // Warning: (ae-forgotten-export) The symbol "Events" needs to be exported by the entry point index.d.ts
 //
 // @public
 export type EventsDeclaration = Static<typeof Events>;
+
+// @public
+export type EventsInput = Omit<EventsDeclaration, "types" | "commands" | "audits"> & {
+    types: readonly (EventsDeclaration["types"][number] & {
+        schema?: EventSchema;
+    })[];
+    commands: readonly (EventsDeclaration["commands"][number] & {
+        schema?: EventSchema;
+    })[];
+    audits: readonly (EventsDeclaration["audits"][number] & {
+        schema?: EventSchema;
+    })[];
+};
 
 // Warning: (ae-forgotten-export) The symbol "EventType" needs to be exported by the entry point index.d.ts
 //
@@ -254,6 +275,9 @@ export function readPlatformIndex(options?: {
 export function registerDrainer(fn: Drainer): void;
 
 // @public
+export function renderAsyncApi(declarations: DeclarationsV1, schemas: readonly RevisionSchema[]): string;
+
+// @public
 export function reportException(logger: ChassisLogger, error: unknown, options: ReportOptions): void;
 
 // @public (undocumented)
@@ -265,6 +289,18 @@ export interface ReportOptions {
     event: string;
     // (undocumented)
     tenant?: string | null;
+}
+
+// @public
+export interface RevisionSchema {
+    // (undocumented)
+    kind: "event" | "command" | "audit";
+    // (undocumented)
+    rev: number;
+    // (undocumented)
+    schema: EventSchema;
+    // (undocumented)
+    type: string;
 }
 
 // @public
@@ -282,6 +318,7 @@ export interface Service<S extends TObject> {
     loadConfig(): LoadedConfig<S>;
     // (undocumented)
     readonly name: string;
+    schemas(): RevisionSchema[];
     start(): Promise<StartedService<S>>;
 }
 
