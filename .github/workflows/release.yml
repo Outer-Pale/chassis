@@ -5,7 +5,7 @@ name: release
 #   .../.github/workflows/release.yml@refs/tags/v<semver>   (design-checkpoint 4.10).
 # Jobs: verify (attestation of every consumed chassis tarball, before anything is built),
 # check-test (frozen install, `pnpm check`, tests), contract (OpenAPI export and diff, oasdiff breaking,
-# Spectral: spec REQ-4.3), image (build, push by digest, sign, attest).
+# Spectral: spec REQ-4.3; the declarations export diff and the schema revision gates, D-15), image (build, push by digest, sign, attest).
 # With publish=false the image is built and checked but not pushed, signed or attested.
 # The calling job must grant the permissions the image job asks for (packages, id-token and
 # attestations: write), even when it passes publish=false; see the repository README.
@@ -200,10 +200,11 @@ jobs:
         run: |
           set -euo pipefail
           pnpm exec chassis openapi export
+          pnpm exec chassis declarations export
           if [ -n "$(git status --porcelain -- contracts)" ]; then
             git status --short -- contracts
             git diff -- contracts
-            echo "::error::contracts/ differs from what the routes export; run chassis openapi export and commit the result"
+            echo "::error::contracts/ differs from what the service exports; run chassis openapi export and chassis declarations export and commit the result"
             exit 1
           fi
           ls contracts/*/openapi.yaml
@@ -233,6 +234,28 @@ jobs:
           # npm, not pnpm: the pnpm trust policy of a project refuses rollup 2, which Spectral's own dependencies use.
           npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts --no-audit --no-fund "@stoplight/spectral-cli@$SPECTRAL_VERSION"
           "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint contracts/*/openapi.yaml --ruleset "$ruleset" --fail-severity error
+
+      - name: Gate 4, schema revisions (a published revision is never edited, a new one is never breaking)
+        if: env.CONTRACT == 'true'
+        run: |
+          set -euo pipefail
+          base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
+          [ -n "$base" ] || base=origin/main
+          echo "comparing against $base"
+          BASE_REF="$base" node --input-type=module -e '
+            import { existsSync, readdirSync } from "node:fs";
+            import { schemaGates } from "@outer-pale/chassis-testing";
+            let bad = false;
+            for (const svc of readdirSync("contracts")) {
+              const dir = `contracts/${svc}/schemas`;
+              if (!existsSync(dir)) continue;
+              for (const f of schemaGates({ dir, baseRef: process.env.BASE_REF }).findings) {
+                console.log(`${dir}/${f.file}: ${f.gate}: ${f.message}`);
+                bad = true;
+              }
+            }
+            process.exit(bad ? 1 : 0);
+          '
 
   image:
     needs: [verify, check-test, contract]

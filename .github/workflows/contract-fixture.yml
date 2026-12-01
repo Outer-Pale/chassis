@@ -12,6 +12,9 @@ on:
       - fixtures/contract/**
       - packages/chassis-http/contract/**
       - packages/chassis-http/src/openapi-export.ts
+      - packages/chassis-testing/src/schema-gates.ts
+      - packages/chassis-core/src/cli/declarations-export.ts
+      - packages/chassis-core/src/declarations/asyncapi.ts
       - .github/workflows/release.yml
       - .github/workflows/contract-fixture.yml
 
@@ -40,7 +43,7 @@ jobs:
         run: go install "github.com/oasdiff/oasdiff@$OASDIFF_VERSION"
       - name: Install Spectral at its pinned version, with npm because pnpm's trust policy refuses the rollup 2 inside it
         run: npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts --no-audit --no-fund "@stoplight/spectral-cli@$SPECTRAL_VERSION"
-      - name: The good fixture passes all three gates
+      - name: The good fixture passes all four gates
         run: |
           set -euo pipefail
           cd fixtures/contract/svc
@@ -49,6 +52,28 @@ jobs:
           "$(go env GOPATH)/bin/oasdiff" breaking contracts/contract-fixture/openapi.yaml contracts/contract-fixture/openapi.yaml --fail-on ERR
           ruleset=$(node -p "require.resolve('@outer-pale/chassis-http/contract/spectral.yaml')")
           "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint contracts/contract-fixture/openapi.yaml --ruleset "$ruleset" --fail-severity error
+          # Gate 1, declarations half: schemas/ and asyncapi.yaml are what the service exports.
+          pnpm exec chassis declarations export
+          [ -z "$(git status --porcelain -- contracts)" ] || { git status --short -- contracts; echo "::error::the committed fixture declarations, schemas or asyncapi.yaml are stale"; exit 1; }
+          # Gate 4, schema revisions, against the checked-out commit.
+          # shellcheck disable=SC2329
+          schema_gate() {
+            BASE_REF="$1" node --input-type=module -e '
+            import { existsSync, readdirSync } from "node:fs";
+            import { schemaGates } from "@outer-pale/chassis-testing";
+            let bad = false;
+            for (const svc of readdirSync("contracts")) {
+              const dir = `contracts/${svc}/schemas`;
+              if (!existsSync(dir)) continue;
+              for (const f of schemaGates({ dir, baseRef: process.env.BASE_REF }).findings) {
+                console.log(`${dir}/${f.file}: ${f.gate}: ${f.message}`);
+                bad = true;
+              }
+            }
+            process.exit(bad ? 1 : 0);
+          '
+          }
+          schema_gate HEAD
       - name: Each gate is red on its broken fixture, for the expected reason
         run: |
           set -uo pipefail
@@ -90,4 +115,45 @@ jobs:
           expect_red "spectral: time without date-time" "chassis-time-format" lint fixtures/contract/broken/time-without-date-time.yaml
           expect_red "spectral: list without pagination parameters" "chassis-list-pagination" lint fixtures/contract/broken/no-pagination-parameters.yaml
           expect_red "spectral: path without a major version" "chassis-path-major" lint fixtures/contract/broken/no-path-major.yaml
+          # 8. The committed asyncapi.yaml is stale: the export diff names it.
+          # shellcheck disable=SC2329
+          decl_drift_gate() {
+            (cd fixtures/contract/svc && pnpm exec chassis declarations export >/dev/null) || return 2
+            local changed
+            changed=$(git status --porcelain -- fixtures/contract/svc/contracts)
+            [ -z "$changed" ] || { echo "$changed"; return 1; }
+          }
+          echo "# stale" >> fixtures/contract/svc/contracts/contract-fixture/asyncapi.yaml
+          expect_red "export and diff: stale asyncapi.yaml" "fixtures/contract/svc/contracts/contract-fixture/asyncapi.yaml" decl_drift_gate
+          git checkout -- fixtures/contract
+          # 9. A committed revision is edited: the revision gate names edited-revision.
+          # shellcheck disable=SC2329
+          schema_gate() {
+            (
+              cd fixtures/contract/svc
+              BASE_REF="$1" node --input-type=module -e '
+              import { existsSync, readdirSync } from "node:fs";
+              import { schemaGates } from "@outer-pale/chassis-testing";
+              let bad = false;
+              for (const svc of readdirSync("contracts")) {
+                const dir = `contracts/${svc}/schemas`;
+                if (!existsSync(dir)) continue;
+                for (const f of schemaGates({ dir, baseRef: process.env.BASE_REF }).findings) {
+                  console.log(`${dir}/${f.file}: ${f.gate}: ${f.message}`);
+                  bad = true;
+                }
+              }
+              process.exit(bad ? 1 : 0);
+          '
+            )
+          }
+          rev=fixtures/contract/svc/contracts/contract-fixture/schemas/contract-fixture.example.created.v1/1.json
+          sed -i 's/"name": {/"title": {/' "$rev"
+          expect_red "schema revisions: edited revision" "edited-revision" schema_gate HEAD
+          git checkout -- fixtures/contract
+          # 10. A new revision that adds a required property is breaking.
+          mkdir -p "$(dirname "$rev")"
+          sed 's/"id",/"id", "extra",/' "$rev" > "${rev%1.json}2.json"
+          expect_red "schema revisions: breaking revision" "breaking-revision" schema_gate HEAD
+          rm -f "${rev%1.json}2.json"
           exit $fail

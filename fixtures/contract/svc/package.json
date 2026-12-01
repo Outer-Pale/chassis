@@ -10,6 +10,7 @@
   "dependencies": {
     "@outer-pale/chassis-core": "workspace:*",
     "@outer-pale/chassis-http": "workspace:*",
+    "@outer-pale/chassis-testing": "workspace:*",
     "typebox": "catalog:"
   }
 }

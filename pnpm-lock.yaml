@@ -263,6 +263,9 @@ importers:
       '@outer-pale/chassis-http':
         specifier: workspace:*
         version: link:../../../packages/chassis-http
+      '@outer-pale/chassis-testing':
+        specifier: workspace:*
+        version: link:../../../packages/chassis-testing
       typebox:
         specifier: 'catalog:'
         version: 1.4.7
