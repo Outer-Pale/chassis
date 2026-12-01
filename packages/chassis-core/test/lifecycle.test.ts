@@ -104,4 +104,13 @@ describe("readiness checks", () => {
     expect(await a.readinessChecks()[1]?.check()).toBe("why");
     expect(b.readinessChecks()).toEqual([]);
   });
+  it("records whether a check is informational (default no)", () => {
+    const l = createLifecycle();
+    l.addReadinessCheck("normal", async () => true);
+    l.addReadinessCheck("kafka", async () => "down", { informational: true });
+    expect(l.readinessChecks().map((c) => [c.name, c.informational])).toEqual([
+      ["normal", false],
+      ["kafka", true],
+    ]);
+  });
 });

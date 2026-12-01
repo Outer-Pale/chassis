@@ -25,15 +25,18 @@ async function failing(name: string, check: () => Promise<true | string>): Promi
 /**
  * `/livez` answers 200 while the process runs, drain included. `/readyz` answers 503 while the service is not
  * ready or is draining; otherwise it runs every readiness check on the lifecycle and answers 200, or 503 with
- * the names (only the names) of the checks that failed.
+ * the names (only the names) of the checks that failed. A failing informational check (Kafka, R-6) is listed under
+ * `informational` and never changes the status code.
  */
 export function registerHealth(app: FastifyInstance, lifecycle: Lifecycle): void {
   app.get("/livez", () => ({ status: "alive" }));
   app.get("/readyz", async (_request, reply) => {
     if (!lifecycle.ready || lifecycle.draining) return reply.code(503).send({ status: "not ready" });
-    const results = await Promise.all(lifecycle.readinessChecks().map((c) => failing(c.name, c.check)));
-    const names = results.filter((n): n is string => n !== undefined);
+    const checks = lifecycle.readinessChecks();
+    const results = await Promise.all(checks.map((c) => failing(c.name, c.check)));
+    const names = checks.filter((c, i) => results[i] !== undefined && !c.informational).map((c) => c.name);
     if (names.length > 0) return reply.code(503).send({ status: "not ready", failing: names });
-    return reply.code(200).send({ status: "ready" });
+    const degraded = checks.filter((c, i) => results[i] !== undefined && c.informational).map((c) => c.name);
+    return reply.code(200).send(degraded.length > 0 ? { status: "ready", informational: degraded } : { status: "ready" });
   });
 }

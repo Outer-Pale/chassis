@@ -13,6 +13,7 @@ import { loadSchemas } from "./schemas.js";
 import type { InstalledSchema } from "./schemas.js";
 import type { RecordPosition } from "./delivery.js";
 import { observeParked } from "./metrics.js";
+import { withRecordSpan } from "./trace.js";
 import { createRetrier, realClock } from "./retry.js";
 import type { RetryOptions } from "./retry.js";
 
@@ -161,7 +162,9 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
   const run = async (): Promise<void> => {
     try {
       for await (const message of stream!) {
-        await handleRecord(
+        const raw = message as unknown as RawRecord;
+        await withRecordSpan(options.subscriber, raw, () =>
+          handleRecord(
           {
             db: options.db,
             subscriber: options.subscriber,
@@ -176,7 +179,8 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
             isStopping: () => stopping,
             ...(hooks.onAfterDbCommit === undefined ? {} : { onAfterDbCommit: hooks.onAfterDbCommit }),
           },
-          message as unknown as RawRecord,
+          raw,
+          ),
         );
         if (stopping) break;
       }
@@ -196,14 +200,20 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
   return {
     closed,
     async start() {
-      stream = await consumer.consume({
-        autocommit: false,
-        mode: MessagesStreamModes.COMMITTED,
-        fallbackMode: "earliest",
-        topics: options.topics,
-        sessionTimeout: hooks.sessionTimeoutMs ?? 30_000,
-        heartbeatInterval: hooks.heartbeatIntervalMs ?? 3_000,
-      });
+      try {
+        stream = await consumer.consume({
+          autocommit: false,
+          mode: MessagesStreamModes.COMMITTED,
+          fallbackMode: "earliest",
+          topics: options.topics,
+          sessionTimeout: hooks.sessionTimeoutMs ?? 30_000,
+          heartbeatInterval: hooks.heartbeatIntervalMs ?? 3_000,
+        });
+      } catch (error) {
+        // Nothing is running, so `stop()` has nothing to wait for: free the client here, so a caller retrying does not leak one per try.
+        await consumer.close(true).catch(() => undefined);
+        throw error;
+      }
       unobserve = observeParked(options.db, options.subscriber);
       // P-11: keys parked as an unknown command type are tried first, before any new record is read.
       await retrier.start();

@@ -209,7 +209,7 @@ export interface InstallReporterOptions {
 
 // @public
 export interface Lifecycle {
-    addReadinessCheck(name: string, check: ReadinessCheck): void;
+    addReadinessCheck(name: string, check: ReadinessCheck, options?: ReadinessCheckOptions): void;
     drainers(): readonly Drainer[];
     // (undocumented)
     readonly draining: boolean;
@@ -217,6 +217,7 @@ export interface Lifecycle {
     readinessChecks(): readonly {
         readonly name: string;
         readonly check: ReadinessCheck;
+        readonly informational: boolean;
     }[];
     // (undocumented)
     readonly ready: boolean;
@@ -265,6 +266,11 @@ export type PlatformIndex = Static<typeof PlatformIndexSchema>;
 
 // @public
 export type ReadinessCheck = () => Promise<true | string>;
+
+// @public
+export interface ReadinessCheckOptions {
+    readonly informational?: boolean;
+}
 
 // @public
 export function readPlatformIndex(options?: {
