@@ -5,6 +5,12 @@ import { SYSTEM_CONTEXT } from "@outer-pale/chassis-db";
 /** Set on a transaction context by a consumer: the record being handled (D-12). */
 export const MESSAGE_CONTEXT = Symbol.for("chassis.message");
 
+/**
+ * Set on a request by chassis-http (05-07) when a service calls a route that accepts `onBehalfOf`: the person the call is
+ * for and the calling service. Read here by name, so chassis-events does not import chassis-http.
+ */
+export const ON_BEHALF_OF = Symbol.for("chassis.onBehalfOf");
+
 /** The incoming message a handler runs for. `actor` is the incoming record's `ce_authtype` and `ce_authid`. */
 export interface MessageContext {
   /** The incoming `ce_id`; it becomes `ce_causationid` on whatever the handler publishes. */
@@ -73,6 +79,20 @@ export function envelopeFromContext(ctx: object, service: string): ContextColumn
       ce_authclaims: message.actor.claims ?? "{}",
       ce_correlationid: message.correlationId,
       ce_causationid: message.id,
+      ce_traceparent: traceparent,
+    };
+  }
+  // D-23: a service's call made for a person: the person is the actor, the service is recorded as `via`.
+  const onBehalfOf = bag[ON_BEHALF_OF] as { id?: unknown; via?: unknown } | undefined;
+  const person = str(onBehalfOf?.id);
+  const via = str(onBehalfOf?.via);
+  if (person !== undefined && via !== undefined) {
+    return {
+      ce_authtype: "app_user",
+      ce_authid: person,
+      ce_authclaims: JSON.stringify({ via }),
+      ce_correlationid: str(bag.correlationId) ?? str(bag.id) ?? randomUUID(),
+      ce_causationid: null,
       ce_traceparent: traceparent,
     };
   }

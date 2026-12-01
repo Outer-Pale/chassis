@@ -25,7 +25,11 @@ describe("outbound-client", () => {
       const res = await outbound.request("peer", { method: "GET", path: "/x", remainingMs: 1500 });
       expect(res.status).toBe(200);
       expect(res.body.toString()).toBe("ok");
-      expect(seen).toEqual(["1500"]);
+      // The header is the budget left when the call is sent: a few ms below 1500 on a slow run, never above it.
+      expect(seen.length).toBe(1);
+      const sent = Number(seen[0]);
+      expect(sent).toBeLessThanOrEqual(1500);
+      expect(sent).toBeGreaterThanOrEqual(1490);
 
       await expect(outbound.request("peer", { method: "GET", path: "/x", remainingMs: 0 })).rejects.toBeInstanceOf(OutboundDeadline);
       await expect(outbound.request("peer", { method: "GET", path: "/x", remainingMs: -5 })).rejects.toBeInstanceOf(OutboundDeadline);
