@@ -12,13 +12,17 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./register": {
+      "types": "./dist/telemetry/register.d.ts",
+      "default": "./dist/telemetry/register.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "check": "publint && attw --pack . --profile esm-only && api-extractor run",
     "schema:write": "pnpm run build && node dist/declarations/write-schema.js",
-    "test": "vitest run"
+    "test": "tsc -p tsconfig.json && vitest run"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
@@ -30,6 +34,9 @@
     "vitest": "catalog:"
   },
   "dependencies": {
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/sdk-node": "catalog:",
+    "pino": "catalog:",
     "typebox": "catalog:",
     "yaml": "catalog:"
   },
