@@ -99,6 +99,9 @@ export interface DefinedEvent {
 export function defineEvent(definition: EventDefinition): DefinedEvent;
 
 // @public
+export function discard(options: DiscardOptions): Promise<Discarded | undefined>;
+
+// @public
 export const DISCARD_ACTION = "discard";
 
 // @public
@@ -111,6 +114,29 @@ export const DiscardAuditSchema: Type.TObject<{
     ceId: Type.TString;
     reason: Type.TOptional<Type.TString>;
 }>;
+
+// @public
+export interface Discarded {
+    // (undocumented)
+    readonly ceId: string;
+    // (undocumented)
+    readonly offset: bigint;
+    // (undocumented)
+    readonly partition: number;
+    // (undocumented)
+    readonly topic: string;
+}
+
+// @public (undocumented)
+export interface DiscardOptions {
+    readonly db: Db;
+    // (undocumented)
+    readonly key: string;
+    readonly reason?: string;
+    readonly service: string;
+    // (undocumented)
+    readonly subscriber: string;
+}
 
 // @public (undocumented)
 export type Envelope = Static<typeof EnvelopeSchema>;
@@ -258,6 +284,9 @@ export class InvalidEventPayloadError extends Error {
 }
 
 // @public
+export function loadWiring(file: string): Promise<RedriveWiring>;
+
+// @public
 export const MAX_ATTEMPTS: number;
 
 // @public
@@ -320,6 +349,47 @@ export type ReadHeadersResult = {
     missing: string[];
     invalid: string[];
 };
+
+// @public
+export function redrive(options: RedriveOptions): Promise<RedriveResult>;
+
+// @public
+export interface RedriveFailure {
+    // (undocumented)
+    readonly ceId: string;
+    // (undocumented)
+    readonly offset: bigint;
+    // (undocumented)
+    readonly partition: number;
+    // (undocumented)
+    readonly reason: string;
+    // (undocumented)
+    readonly topic: string;
+}
+
+// @public (undocumented)
+export interface RedriveOptions {
+    // (undocumented)
+    readonly db: Db;
+    readonly handlers: readonly HandlerRegistration[];
+    readonly key: string;
+    readonly subscriber: string;
+}
+
+// @public (undocumented)
+export interface RedriveResult {
+    readonly failure?: RedriveFailure;
+    readonly handled: number;
+}
+
+// @public
+export interface RedriveWiring {
+    close?(): Promise<void>;
+    // (undocumented)
+    readonly db: Db;
+    // (undocumented)
+    readonly handlers: readonly HandlerRegistration[];
+}
 
 // @public
 export const RETRY_JITTER = 0.2;

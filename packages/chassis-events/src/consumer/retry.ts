@@ -64,7 +64,7 @@ export interface RetrierDeps {
   readonly random: () => number;
 }
 
-interface ParkedRow {
+export interface ParkedRow {
   readonly topic: string;
   readonly partition: number;
   readonly offset: bigint;
@@ -74,9 +74,9 @@ interface ParkedRow {
   readonly lastError: string | null;
 }
 
-const HEAD_SELECT = "select topic, kafka_partition, kafka_offset, headers, body, attempts, last_error from chassis_parked";
+export const HEAD_SELECT = "select topic, kafka_partition, kafka_offset, headers, body, attempts, last_error from chassis_parked";
 /** The parked records of one key are handled in the order they were parked, which for one key is offset order. */
-const HEAD_ORDER = "order by parked_at, kafka_partition, kafka_offset limit 1";
+export const HEAD_ORDER = "order by parked_at, kafka_partition, kafka_offset limit 1";
 
 type Attempt =
   | { readonly kind: "empty" }
@@ -84,7 +84,7 @@ type Attempt =
   | { readonly kind: "handled" }
   | { readonly kind: "failed"; readonly attempts: number };
 
-interface Raw {
+export interface Raw {
   topic: string;
   kafka_partition: number;
   kafka_offset: string;
@@ -94,16 +94,16 @@ interface Raw {
   last_error: string | null;
 }
 
-const rowOf = (r: Raw): ParkedRow => ({ topic: r.topic, partition: r.kafka_partition, offset: BigInt(r.kafka_offset), headers: r.headers, body: r.body, attempts: r.attempts, lastError: r.last_error });
+export const rowOf = (r: Raw): ParkedRow => ({ topic: r.topic, partition: r.kafka_partition, offset: BigInt(r.kafka_offset), headers: r.headers, body: r.body, attempts: r.attempts, lastError: r.last_error });
 
-const samePosition = (a: ParkedRow, b: ParkedRow): boolean => a.topic === b.topic && a.partition === b.partition && a.offset === b.offset;
+export const samePosition = (a: ParkedRow, b: ParkedRow): boolean => a.topic === b.topic && a.partition === b.partition && a.offset === b.offset;
 
-async function headIn(trx: Trx, subscriber: string, key: string): Promise<ParkedRow | undefined> {
+export async function headIn(trx: Trx, subscriber: string, key: string): Promise<ParkedRow | undefined> {
   const r = await sql<Raw>`${sql.raw(HEAD_SELECT)} where subscriber = ${subscriber} and partition_key = ${key} ${sql.raw(HEAD_ORDER)}`.execute(trx);
   return r.rows[0] === undefined ? undefined : rowOf(r.rows[0]);
 }
 
-async function deleteParked(trx: Trx, subscriber: string, key: string, row: ParkedRow): Promise<void> {
+export async function deleteParked(trx: Trx, subscriber: string, key: string, row: ParkedRow): Promise<void> {
   await sql`delete from chassis_parked where subscriber = ${subscriber} and partition_key = ${key} and topic = ${row.topic} and kafka_partition = ${row.partition} and kafka_offset = ${row.offset.toString()}`.execute(trx);
 }
 
