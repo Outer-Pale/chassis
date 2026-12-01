@@ -1,0 +1,37 @@
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { OutboundDeadline, createOutbound } from "../src/index.js";
+
+let server: Server | undefined;
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => (server === undefined ? resolve() : server.close(() => resolve())));
+  server = undefined;
+});
+
+describe("outbound-client", () => {
+  it("a call reaches the target and a spent budget makes none", async () => {
+    const seen: Array<string | string[] | undefined> = [];
+    server = createServer((req, res) => {
+      seen.push(req.headers["x-chassis-budget-ms"]);
+      res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+    });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const outbound = createOutbound({ targets: { peer: { url } }, report: () => {} });
+    try {
+      const res = await outbound.request("peer", { method: "GET", path: "/x", remainingMs: 1500 });
+      expect(res.status).toBe(200);
+      expect(res.body.toString()).toBe("ok");
+      expect(seen).toEqual(["1500"]);
+
+      await expect(outbound.request("peer", { method: "GET", path: "/x", remainingMs: 0 })).rejects.toBeInstanceOf(OutboundDeadline);
+      await expect(outbound.request("peer", { method: "GET", path: "/x", remainingMs: -5 })).rejects.toBeInstanceOf(OutboundDeadline);
+      expect(seen.length).toBe(1);
+    } finally {
+      await outbound.close();
+    }
+  });
+});

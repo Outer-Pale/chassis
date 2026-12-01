@@ -38,8 +38,10 @@
   "dependencies": {
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/sdk-node": "catalog:",
+    "cockatiel": "catalog:",
     "pino": "catalog:",
     "typebox": "catalog:",
+    "undici": "catalog:",
     "yaml": "catalog:"
   },
   "repository": {

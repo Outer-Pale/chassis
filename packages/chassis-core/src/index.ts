@@ -29,3 +29,7 @@ export type {
   StartedService,
 } from "./define-service.js";
 export { buildAsyncApi, renderAsyncApi } from "./declarations/asyncapi.js";
+export { createOutbound } from "./outbound/client.js";
+export type { CreateOutboundOptions, Outbound, OutboundRequest, OutboundResponse, OutboundTarget } from "./outbound/client.js";
+export type { BreakerReport, OutboundReport } from "./outbound/breaker.js";
+export { OutboundDeadline, OutboundUnavailable, UpstreamError } from "./outbound/errors.js";
