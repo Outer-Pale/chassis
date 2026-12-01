@@ -165,10 +165,24 @@ export type InternalTokenClaims = Static<typeof InternalTokenClaims>;
 export function internalTokenHook(verify: (token: string) => Promise<InternalTokenClaims>): (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
 
 // @public
+export const isServiceCaller: (caller: Pick<Caller, "sub" | "client_id">) => boolean;
+
+// @public
 export const KEEP_ALIVE_TIMEOUT_MS = 65000;
 
 // @public
 export const MAX_TIMEOUT_MS = 18000;
+
+// @public
+export const ON_BEHALF_OF: unique symbol;
+
+// @public
+export interface OnBehalfOf {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly via: string;
+}
 
 // @public
 export interface OpenApiInput {

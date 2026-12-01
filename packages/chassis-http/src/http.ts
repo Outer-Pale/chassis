@@ -13,6 +13,7 @@ import { idempotencyPreHandler, type IdempotencyStore } from "./idempotency.js";
 import { problem } from "./problem.js";
 import { HEALTH_PATHS, registerHealth } from "./health.js";
 import { DEFAULT_TIMEOUT_MS, RouteError, checkRoutes, fastifyPath, type RouteDeclaration } from "./routes.js";
+import { installCallers } from "./auth/callers.js";
 
 /** The idle time Fastify keeps a keep-alive socket open, in milliseconds. Above Kong's 60 s upstream idle timeout (D-07). */
 export const KEEP_ALIVE_TIMEOUT_MS = 65_000;
@@ -154,6 +155,7 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
     await verifyToken(request, reply);
   });
 
+  installCallers(app);
   installDeadline(app);
 
   installErrorHandler(app, options.logger);
@@ -166,7 +168,12 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
       url: fastifyPath(r.path),
       schema: { ...r.schema },
       bodyLimit: r.bodyLimit ?? 1_048_576,
-      config: { timeoutMs: r.timeoutMs ?? DEFAULT_TIMEOUT_MS, auth: r.auth } as Record<string, unknown>,
+      config: {
+        timeoutMs: r.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        auth: r.auth,
+        callers: r.callers,
+        acceptsOnBehalfOf: r.acceptsOnBehalfOf === true,
+      } as Record<string, unknown>,
       ...(keyed ? { preHandler: idempotencyPreHandler(store, { method: r.method, path: r.path, idempotent: r.idempotent as "required" | "optional" }) } : {}),
       handler: r.handler,
     });

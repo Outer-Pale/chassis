@@ -47,7 +47,7 @@ function routes(): RouteDeclaration[] {
       method: "POST",
       path: "/v1/echo/{id}",
       auth: "internal",
-      callers: "person",
+      callers: "both",
       idempotent: "required",
       schema: {
         params: Type.Object({ id: Type.String() }),
