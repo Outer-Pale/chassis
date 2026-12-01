@@ -86,14 +86,17 @@ export interface DeleteResult {
 
 // @public
 export interface IdempotencyStore {
-    // (undocumented)
-    insert(trx: unknown, record: IdempotencyScope & StoredIdempotency & {
+    begin(trx: unknown, scope: IdempotencyScope, requestHash: string): Promise<void>;
+    complete(trx: unknown, record: IdempotencyScope & {
         response_status: number;
+        response_headers: Record<string, string>;
+        response_body: unknown;
     }): Promise<void>;
     // Warning: (ae-forgotten-export) The symbol "IdempotencyScope" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
     read(scope: IdempotencyScope): Promise<StoredIdempotency | undefined>;
+    release(trx: unknown, scope: IdempotencyScope): Promise<void>;
 }
 
 // @public
@@ -164,6 +167,11 @@ export class SecondAggregateError extends Error {
     readonly first: string;
     // (undocumented)
     readonly second: string;
+}
+
+// @public
+export class SecondTransactionError extends Error {
+    constructor();
 }
 
 // @public

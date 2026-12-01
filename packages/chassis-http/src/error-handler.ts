@@ -1,6 +1,7 @@
 import { reportException, type ChassisLogger } from "@outer-pale/chassis-core";
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { deadlineSpent } from "./deadline.js";
+import { IdempotencyReplay, sendStored } from "./idempotency.js";
 import { Problem, ProblemException, problem } from "./problem.js";
 
 /**
@@ -53,7 +54,8 @@ function send(request: FastifyRequest, reply: FastifyReply, body: Problem): Fast
  * error is a 500 with no detail and one exception report.
  */
 export function chassisErrorHandler(logger: ChassisLogger) {
-  return (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply): FastifyReply => {
+  return (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply): FastifyReply | Promise<FastifyReply> => {
+    if (error instanceof IdempotencyReplay) return sendStored(reply, error.stored);
     if (error instanceof ProblemException) return send(request, reply, error.problem);
     const marked = markedProblem(error);
     if (marked !== undefined) return send(request, reply, marked);

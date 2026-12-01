@@ -40,13 +40,27 @@ export class NoTenantError extends Error {
   }
 }
 
+/** Thrown when a request that carries an idempotency key opens a second transaction: one `db.tx` per idempotent request. */
+export class SecondTransactionError extends Error {
+  constructor() {
+    super("an idempotent request may open only one db.tx; put all its work in one transaction");
+    this.name = "SecondTransactionError";
+  }
+}
+
 export type TxFn<DB = unknown> = <T>(ctx: TxContext, fn: (trx: Trx<DB>) => Promise<T>) => Promise<T>;
 
 const DEADLINE = Symbol.for("chassis.deadline");
 const HOOKS = Symbol.for("chassis.tx.hooks");
 
-/** What chassis-http puts on the request under `Symbol.for("chassis.tx.hooks")` (D-04): `after` runs in the transaction, before the commit. */
+/**
+ * What chassis-http puts on the request under `Symbol.for("chassis.tx.hooks")` (D-04): `before` runs first in the
+ * transaction (it claims the idempotency key), `after` runs in the transaction, before the commit. `used` is set by
+ * `db.tx` so a second transaction on the same request is refused.
+ */
 interface TxHooks {
+  used?: boolean;
+  before?: (trx: unknown) => void | Promise<void>;
   after?: (trx: unknown, result: unknown) => void | Promise<void>;
 }
 
@@ -56,6 +70,11 @@ export function makeTx<DB>(kysely: Kysely<DB>, defaultTimeoutMs: number): TxFn<D
     if (typeof tenant !== "string" || tenant === "") throw new NoTenantError();
     const deadline = ctx[DEADLINE];
     const remaining = typeof deadline === "number" ? Math.max(1, Math.floor(deadline - Date.now())) : defaultTimeoutMs;
+    const hooks = ctx[HOOKS] as TxHooks | undefined;
+    if (hooks !== undefined) {
+      if (hooks.used === true) throw new SecondTransactionError();
+      hooks.used = true;
+    }
     const after: (() => void | Promise<void>)[] = [];
     const result = await kysely.transaction().execute(async (trx) => {
       // Both settings are transaction-local (is_local = true) and both values are bound parameters.
@@ -70,9 +89,10 @@ export function makeTx<DB>(kysely: Kysely<DB>, defaultTimeoutMs: number): TxFn<D
         },
       };
       const handle = Object.assign(trx, extras) as Trx<DB>;
+      // The key row goes in first, so a running twin is met before the handler does any work.
+      if (typeof hooks?.before === "function") await hooks.before(handle);
       const value = await fn(handle);
       // The request's own hook (chassis-http's idempotency store) writes in this transaction; a throw rolls it back.
-      const hooks = ctx[HOOKS] as TxHooks | undefined;
       if (typeof hooks?.after === "function") await hooks.after(handle, value);
       return value;
     });

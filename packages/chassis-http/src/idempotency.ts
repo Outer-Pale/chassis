@@ -31,9 +31,8 @@ export interface StoredResponse {
   response_body: unknown;
 }
 
-/** What is written for a 2xx response: the scope, the request hash and the response. */
+/** What is written for a 2xx response: the scope and the response. */
 export interface IdempotencyRecord extends IdempotencyScope {
-  request_hash: string;
   response_status: number;
   response_headers: Readonly<Record<string, string>>;
   response_body: unknown;
@@ -42,11 +41,35 @@ export interface IdempotencyRecord extends IdempotencyScope {
 /**
  * The storage `http({ db })` needs, met structurally by chassis-db's `createIdempotencyStore`
  * (chassis-http never imports chassis-db at run time, D-04). `read` is a plain read outside any
- * transaction; `insert` runs in the handler's own `db.tx` transaction, with `trx` as `db.tx` passed it.
+ * transaction. `begin`, `complete` and `release` run in the handler's own `db.tx` transaction, with `trx` as
+ * `db.tx` passed it: `begin` claims the key first (a running twin makes it fail `55P03` after 100 ms, a committed one
+ * `23505`), `complete` stores a 2xx response, `release` drops the claim for any other response.
  */
 export interface IdempotencyStore {
   read(scope: IdempotencyScope): Promise<StoredResponse | undefined>;
-  insert(trx: unknown, record: IdempotencyRecord): Promise<void>;
+  begin(trx: unknown, scope: IdempotencyScope, requestHash: string): Promise<void>;
+  complete(trx: unknown, record: IdempotencyRecord): Promise<void>;
+  release(trx: unknown, scope: IdempotencyScope): Promise<void>;
+}
+
+/**
+ * Thrown from the transaction when a twin committed the key between this request's short read and its claim.
+ * The error handler answers it with the twin's stored response (or 422 when the request differs): it replays.
+ */
+export class IdempotencyReplay extends Error {
+  readonly stored: StoredResponse;
+  constructor(stored: StoredResponse) {
+    super("idempotency key already used by a committed request");
+    this.name = "IdempotencyReplay";
+    this.stored = stored;
+  }
+}
+
+/** Answers `reply` with a stored 2xx: its status, headers and body. */
+export async function sendStored(reply: FastifyReply, stored: StoredResponse): Promise<FastifyReply> {
+  reply.code(stored.response_status ?? 200);
+  for (const [name, value] of Object.entries(stored.response_headers ?? {})) reply.header(name, value);
+  return reply.send(JSON.stringify(stored.response_body));
 }
 
 /** JSON with object keys sorted at every depth and `undefined` members left out, so equal requests give equal text. */
@@ -119,20 +142,40 @@ export function idempotencyPreHandler(
       if (stored.response_status === null) {
         throw new ProblemException(problem("idempotency-in-progress", 409, { detail: "A request with this Idempotency-Key is still running.", retryable: true }));
       }
-      reply.code(stored.response_status);
-      for (const [name, value] of Object.entries(stored.response_headers ?? {})) reply.header(name, value);
-      await reply.send(JSON.stringify(stored.response_body));
-      return reply;
+      return sendStored(reply, stored);
     }
 
     (request as unknown as Record<symbol, unknown>)[CHASSIS_TX_HOOKS] = {
+      async before(trx: unknown): Promise<void> {
+        try {
+          await store.begin(trx, scope, hash);
+        } catch (e) {
+          const code = (e as { code?: unknown } | null)?.code;
+          // A twin is running: its uncommitted key outlasted the 100 ms lock wait (D-18).
+          if (code === "55P03") throw new ProblemException(problem("idempotency-in-progress", 409, { detail: "A request with this Idempotency-Key is still running.", retryable: true }));
+          if (code === "23505") {
+            // A twin committed after the short read. The aborted transaction rolls back; this read is on its own connection.
+            const winner = await store.read(scope);
+            if (winner === undefined || winner.response_status === null) {
+              throw new ProblemException(problem("idempotency-in-progress", 409, { detail: "A request with this Idempotency-Key is still running.", retryable: true }));
+            }
+            if (winner.request_hash !== hash) {
+              throw new ProblemException(problem("idempotency-key-reused", 422, { detail: "This Idempotency-Key was used with a different request." }));
+            }
+            throw new IdempotencyReplay(winner);
+          }
+          throw e;
+        }
+      },
       async after(trx: unknown, result: unknown): Promise<void> {
         const status = reply.statusCode;
-        // Only a 2xx is kept: a failed response is never replayed (R-13, T-03-48).
-        if (status < 200 || status > 299) return;
-        await store.insert(trx, {
+        // Only a 2xx is kept: a failed response is never replayed (R-13, T-03-48), and its key is freed (ID-5).
+        if (status < 200 || status > 299) {
+          await store.release(trx, scope);
+          return;
+        }
+        await store.complete(trx, {
           ...scope,
-          request_hash: hash,
           response_status: status,
           response_headers: storedHeaders(reply),
           response_body: result ?? null,
