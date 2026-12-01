@@ -3,6 +3,23 @@ import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from
 import { deadlineSpent } from "./deadline.js";
 import { Problem, ProblemException, problem } from "./problem.js";
 
+/**
+ * Key of the structural marker chassis-db errors carry (`{ status, code, retryable? }`), so they
+ * become Problems without chassis-db importing chassis-http (D-04, D-18).
+ */
+export const CHASSIS_PROBLEM = Symbol.for("chassis.problem");
+
+function markedProblem(error: unknown): Problem | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const marker = (error as Record<symbol, unknown>)[CHASSIS_PROBLEM];
+  if (typeof marker !== "object" || marker === null) return undefined;
+  const { status, code, retryable } = marker as { status?: unknown; code?: unknown; retryable?: unknown };
+  if (typeof status !== "number" || !Number.isInteger(status) || status < 400 || status > 499) return undefined;
+  if (typeof code !== "string" || code === "") return undefined;
+  // Only status, code and retryable are copied: never a message or detail (T-03-21).
+  return problem(code, status, typeof retryable === "boolean" ? { retryable } : {});
+}
+
 const CODES: Readonly<Record<number, string>> = {
   400: "bad-request",
   401: "unauthenticated",
@@ -38,6 +55,8 @@ function send(request: FastifyRequest, reply: FastifyReply, body: Problem): Fast
 export function chassisErrorHandler(logger: ChassisLogger) {
   return (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply): FastifyReply => {
     if (error instanceof ProblemException) return send(request, reply, error.problem);
+    const marked = markedProblem(error);
+    if (marked !== undefined) return send(request, reply, marked);
     // A handler that failed because its time budget ran out is a 504, not a fault: no report.
     if (deadlineSpent(request)) return send(request, reply, problem("deadline-exceeded", 504, { retryable: false }));
 
