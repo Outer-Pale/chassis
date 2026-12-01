@@ -19,6 +19,9 @@ export interface AccessTokenOptions {
 }
 
 // @public
+export const ADDITIVE_RULES: readonly string[];
+
+// @public
 export function conformance(service: ConformanceService, options: ConformanceOptions): void;
 
 // @public (undocumented)
@@ -45,6 +48,9 @@ export interface ConformanceService {
 }
 
 // @public
+export const ENFORCED_RULES: readonly string[];
+
+// @public
 export interface InjectableService {
     // (undocumented)
     close(): Promise<unknown>;
@@ -59,6 +65,37 @@ export interface InjectableService {
         headers: Record<string, unknown>;
         body: string;
     }>;
+}
+
+// @public
+export interface MigrationFinding {
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly gate: MigrationGate;
+    // (undocumented)
+    readonly message: string;
+    readonly rule?: string;
+}
+
+// @public
+export type MigrationGate = "squawk" | "additive-only" | "released-file-changed" | "file-name" | "no-transaction-one-statement" | "base-ref";
+
+// @public
+export function migrationGates(options: MigrationGatesOptions): MigrationGatesResult;
+
+// @public
+export interface MigrationGatesOptions {
+    readonly baseRef?: string;
+    readonly dir: string;
+}
+
+// @public
+export interface MigrationGatesResult {
+    // (undocumented)
+    readonly findings: readonly MigrationFinding[];
+    // (undocumented)
+    readonly ok: boolean;
 }
 
 // @public
