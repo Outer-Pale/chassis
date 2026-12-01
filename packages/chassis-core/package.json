@@ -5,7 +5,10 @@
   "description": "Chassis core: configuration, logging, telemetry and service lifecycle.",
   "type": "module",
   "license": "UNLICENSED",
-  "files": ["dist"],
+  "files": [
+    "dist",
+    "schema"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -14,13 +17,21 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "check": "publint && attw --pack . --profile esm-only && api-extractor run"
+    "check": "publint && attw --pack . --profile esm-only && api-extractor run",
+    "schema:write": "pnpm run build && node dist/declarations/write-schema.js",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
     "@microsoft/api-extractor": "catalog:",
     "@outer-pale/chassis-tsconfig": "workspace:*",
+    "@types/node": "catalog:",
     "publint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "typebox": "catalog:",
+    "yaml": "catalog:"
   }
 }

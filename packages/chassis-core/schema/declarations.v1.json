@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "calls": {
+      "items": {},
+      "maxItems": 0,
+      "type": "array"
+    },
+    "http": {
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "default": 8080,
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "routes": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "auth": {
+                "anyOf": [
+                  {
+                    "const": "internal",
+                    "type": "string"
+                  },
+                  {
+                    "const": "none-internal",
+                    "type": "string"
+                  }
+                ]
+              },
+              "callers": {
+                "anyOf": [
+                  {
+                    "const": "person",
+                    "type": "string"
+                  },
+                  {
+                    "const": "service",
+                    "type": "string"
+                  },
+                  {
+                    "const": "both",
+                    "type": "string"
+                  }
+                ]
+              },
+              "idempotent": {
+                "type": "boolean"
+              },
+              "method": {
+                "anyOf": [
+                  {
+                    "const": "GET",
+                    "type": "string"
+                  },
+                  {
+                    "const": "POST",
+                    "type": "string"
+                  },
+                  {
+                    "const": "PUT",
+                    "type": "string"
+                  },
+                  {
+                    "const": "PATCH",
+                    "type": "string"
+                  },
+                  {
+                    "const": "DELETE",
+                    "type": "string"
+                  }
+                ]
+              },
+              "path": {
+                "pattern": "^(/|(/([A-Za-z0-9._~-]+|\\{[A-Za-z][A-Za-z0-9_]*\\}))+)$",
+                "type": "string"
+              },
+              "public": {
+                "const": false,
+                "type": "boolean"
+              },
+              "timeoutMs": {
+                "default": 15000,
+                "maximum": 18000,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "method",
+              "path",
+              "timeoutMs",
+              "auth",
+              "callers",
+              "public",
+              "idempotent"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "port",
+        "routes"
+      ],
+      "type": "object"
+    },
+    "schemaVersion": {
+      "const": 1,
+      "type": "number"
+    },
+    "secrets": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_-]*$",
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "service": {
+      "additionalProperties": false,
+      "properties": {
+        "chassisVersion": {
+          "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "chassisVersion"
+      ],
+      "type": "object"
+    },
+    "uses": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "service",
+    "http",
+    "uses",
+    "secrets",
+    "calls"
+  ],
+  "title": "Chassis service declarations, schema version 1",
+  "type": "object"
+}
