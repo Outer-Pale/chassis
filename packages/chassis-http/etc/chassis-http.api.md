@@ -24,6 +24,11 @@ export const AuthSettings: Type.TObject<{
 // @public (undocumented)
 export type AuthSettings = Static<typeof AuthSettings>;
 
+// Warning: (ae-forgotten-export) The symbol "Json" needs to be exported by the entry point index.d.ts
+//
+// @public
+export function buildOpenApi(input: OpenApiInput): Json;
+
 // @public
 export type Caller = Readonly<Pick<InternalTokenClaims, "sub" | "client_id" | "tenant" | "scope" | "jti">>;
 
@@ -53,6 +58,9 @@ export const DEFAULT_TIMEOUT_MS = 15000;
 
 // @public
 export function encodePageToken(cursor: string, key: string): string;
+
+// @public
+export function exportOpenApi(input: OpenApiInput, outDir: string): string;
 
 // @public
 export const fastifyPath: (path: string) => string;
@@ -109,6 +117,13 @@ export const KEEP_ALIVE_TIMEOUT_MS = 65000;
 export const MAX_TIMEOUT_MS = 18000;
 
 // @public
+export interface OpenApiInput {
+    name: string;
+    // (undocumented)
+    routes: readonly RouteDeclaration[];
+}
+
+// @public
 export const Problem: Type.TObject<{
     type: Type.TString;
     title: Type.TString;
@@ -158,6 +173,9 @@ export interface ProblemInit {
 
 // @public
 export function registerHealth(app: FastifyInstance, lifecycle: Lifecycle): void;
+
+// @public
+export function renderOpenApi(input: OpenApiInput): string;
 
 // @public
 export function requestSignal(request: FastifyRequest): AbortSignal;

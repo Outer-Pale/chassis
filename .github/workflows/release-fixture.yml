@@ -30,6 +30,7 @@ jobs:
       image-name: chassis-fixture-svc
       working-directory: fixtures/svc
       publish: false
+      contract: false
     secrets:
       package-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -45,6 +46,7 @@ jobs:
       image-name: chassis-fixture-svc
       working-directory: fixtures/svc
       publish: false
+      contract: false
       tamper-tarball: true
     secrets:
       package-token: ${{ secrets.GITHUB_TOKEN }}

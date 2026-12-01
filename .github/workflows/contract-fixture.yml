@@ -1,0 +1,89 @@
+name: contract-fixture
+
+# Proves each contract gate of release.yml red on a bad fixture (spec REQ-4.3, REQ-4.10 Spectral half), and green on a good one.
+# The gate commands are the same as the `contract` job of release.yml, run here from the workspace build
+# of the chassis (the fixture service is fixtures/contract/svc). Every expected failure must fail for the
+# named reason: the output has to contain the rule or check id, so a gate that fails for another cause does not count.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - fixtures/contract/**
+      - packages/chassis-http/contract/**
+      - packages/chassis-http/src/openapi-export.ts
+      - .github/workflows/release.yml
+      - .github/workflows/contract-fixture.yml
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    env:
+      SPECTRAL_VERSION: 6.17.1
+      OASDIFF_VERSION: v1.41.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Install (frozen lockfile) and build the chassis
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Install oasdiff from its pinned Go module version
+        run: go install "github.com/oasdiff/oasdiff@$OASDIFF_VERSION"
+      - name: The good fixture passes all three gates
+        run: |
+          set -euo pipefail
+          cd fixtures/contract/svc
+          pnpm exec chassis openapi export
+          [ -z "$(git status --porcelain -- contracts)" ] || { echo "::error::the committed fixture contract is stale"; exit 1; }
+          "$(go env GOPATH)/bin/oasdiff" breaking contracts/contract-fixture/openapi.yaml contracts/contract-fixture/openapi.yaml --fail-on ERR
+          ruleset=$(node -p "require.resolve('@outer-pale/chassis-http/contract/spectral.yaml')")
+          pnpm dlx "@stoplight/spectral-cli@$SPECTRAL_VERSION" lint contracts/contract-fixture/openapi.yaml --ruleset "$ruleset" --fail-severity error
+      - name: Each gate is red on its broken fixture, for the expected reason
+        run: |
+          set -uo pipefail
+          root=$PWD
+          oasdiff="$(go env GOPATH)/bin/oasdiff"
+          ruleset="$root/packages/chassis-http/contract/spectral.yaml"
+          good=fixtures/contract/svc/contracts/contract-fixture/openapi.yaml
+          lint() { pnpm dlx "@stoplight/spectral-cli@$SPECTRAL_VERSION" lint "$1" --ruleset "$ruleset" --fail-severity error; }
+          fail=0
+          expect_red() { # name, expected text in the output, command...
+            local name=$1 want=$2; shift 2
+            local out
+            if out=$("$@" 2>&1); then
+              echo "::error::$name: the gate passed, it must fail"; fail=1; return
+            fi
+            if ! printf '%s\n' "$out" | grep -qF -- "$want"; then
+              printf '%s\n' "$out"; echo "::error::$name: failed, but not for '$want'"; fail=1; return
+            fi
+            echo "expected failure ok: $name (output names '$want')"
+          }
+          # 1. An uncommitted change: the routes changed and the committed contract was not regenerated.
+          sed -i 's/^  name: Type.String(),$/  title: Type.String(),/' fixtures/contract/svc/src/routes.ts
+          drift_gate() {
+            (cd fixtures/contract/svc && pnpm exec chassis openapi export >/dev/null) || return 2
+            local changed
+            changed=$(git status --porcelain -- fixtures/contract/svc/contracts)
+            [ -z "$changed" ] || { echo "$changed"; return 1; }
+          }
+          expect_red "export and diff: uncommitted change" "fixtures/contract/svc/contracts/contract-fixture/openapi.yaml" drift_gate
+          git checkout -- fixtures/contract
+          # 2. A removed response field.
+          expect_red "oasdiff breaking: removed response field" "response-required-property-removed" \
+            "$oasdiff" breaking "$good" fixtures/contract/broken/removed-response-field.yaml --fail-on ERR
+          # 3 to 7. Spectral rules.
+          expect_red "spectral: missing problem response" "chassis-problem-default-response" lint fixtures/contract/broken/missing-problem-response.yaml
+          expect_red "spectral: snake_case property" "chassis-camel-case-properties" lint fixtures/contract/broken/snake-case-property.yaml
+          expect_red "spectral: time without date-time" "chassis-time-format" lint fixtures/contract/broken/time-without-date-time.yaml
+          expect_red "spectral: list without pagination parameters" "chassis-list-pagination" lint fixtures/contract/broken/no-pagination-parameters.yaml
+          expect_red "spectral: path without a major version" "chassis-path-major" lint fixtures/contract/broken/no-path-major.yaml
+          exit $fail

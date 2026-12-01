@@ -249,6 +249,18 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
 
+  fixtures/contract/svc:
+    dependencies:
+      '@outer-pale/chassis-core':
+        specifier: workspace:*
+        version: link:../../../packages/chassis-core
+      '@outer-pale/chassis-http':
+        specifier: workspace:*
+        version: link:../../../packages/chassis-http
+      typebox:
+        specifier: 'catalog:'
+        version: 1.4.7
+
   packages/chassis-authz:
     devDependencies:
       '@arethetypeswrong/cli':
@@ -376,6 +388,9 @@ importers:
       typebox:
         specifier: 'catalog:'
         version: 1.4.7
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
     devDependencies:
       '@arethetypeswrong/cli':
         specifier: 'catalog:'
