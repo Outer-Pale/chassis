@@ -46,3 +46,13 @@ export { startTestOpenFga } from "./openfga.js";
 export type { TestOpenFga } from "./openfga.js";
 export { startFakeOpenFga } from "./fake-openfga.js";
 export type { FakeOpenFga, FakeOpenFgaFailure, FakeOpenFgaOptions, FakeOpenFgaRequest } from "./fake-openfga.js";
+export {
+  AUTHZ_CHECK_NAMES,
+  authzChecks,
+  checkCrossTenantNoCall,
+  checkPersonRouteRefusesService,
+  checkRefusalAuditOnce,
+  checkRelationsDeclared,
+  checkServiceRouteRefusesPerson,
+} from "./conformance-authz.js";
+export type { AuthzCheck, AuthzCheckContext, AuthzRelationDeclaration, AuthzRoute, ConformanceAuthz } from "./conformance-authz.js";
