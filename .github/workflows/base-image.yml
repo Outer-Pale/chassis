@@ -33,9 +33,13 @@ jobs:
 
   build-only:
     if: github.event_name == 'pull_request'
+    # The called workflow asks for write permissions in its image job, so the caller must grant them
+    # even with publish=false; a read-only caller fails at startup (seen on this repository's first run).
     permissions:
       contents: read
-      packages: read
+      packages: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/release.yml
     with:
       dockerfile: images/base/Dockerfile
