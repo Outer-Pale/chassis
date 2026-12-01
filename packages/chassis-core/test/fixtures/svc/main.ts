@@ -9,7 +9,6 @@ export const service = defineService({
   name: "sample",
   config: {
     schema: Type.Object({
-      http: Type.Object({ port: Type.Integer({ default: 8080 }) }),
       greeting: Type.String(),
       region: Type.String(),
       limit: Type.Integer({ minimum: 1 }),
