@@ -1,5 +1,4 @@
-/** The version of the chassis this package belongs to. */
-export const chassisVersion = "0.1.0";
+export { chassisVersion } from "./version.js";
 
 export { DeclarationsV1 } from "./declarations/schema.js";
 export { ConfigError, loadConfig, loadConfigOrExit } from "./config/load.js";
@@ -11,3 +10,9 @@ export { fingerprint, installReporter, reportException } from "./report/reporter
 export type { ContextKind, InstallReporterOptions, ReportOptions } from "./report/reporter.js";
 export { flushTelemetry } from "./telemetry/shutdown.js";
 export { STARTUP_SPAN_NAME, runStartupSpan } from "./telemetry/startup-span.js";
+export { lifecycle, registerDrainer } from "./lifecycle/state.js";
+export type { Drainer, Lifecycle } from "./lifecycle/state.js";
+export { DRAIN_DEADLINE_MS, installDrain } from "./lifecycle/drain.js";
+export type { InstallDrainOptions } from "./lifecycle/drain.js";
+export { defineService } from "./define-service.js";
+export type { DefineServiceOptions, RouteMeta, Service, StartedService } from "./define-service.js";

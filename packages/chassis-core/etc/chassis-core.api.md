@@ -75,7 +75,32 @@ export const DeclarationsV1: Type.TObject<{
 export type DeclarationsV1 = Static<typeof DeclarationsV1>;
 
 // @public
+export function defineService<S extends TObject>(options: DefineServiceOptions<S>): Service<S>;
+
+// @public (undocumented)
+export interface DefineServiceOptions<S extends TObject> {
+    // (undocumented)
+    config: Omit<LoadConfigOptions<S>, "env"> & {
+        env?: LoadConfigOptions<S>["env"];
+    };
+    // (undocumented)
+    http: {
+        port?: number;
+        routes: readonly RouteMeta[];
+    };
+    name: string;
+    uses?: readonly string[];
+    version?: string;
+}
+
+// @public
 export function describeConfig<S extends TObject>(config: LoadedConfig<S>): string[];
+
+// @public
+export const DRAIN_DEADLINE_MS = 20000;
+
+// @public
+export type Drainer = () => Promise<void> | void;
 
 // @public
 export interface ExitHooks {
@@ -92,6 +117,18 @@ export function fingerprint(type: string, event: string, stack: string): string;
 export function flushTelemetry(): Promise<void>;
 
 // @public
+export function installDrain(logger: ChassisLogger, options?: InstallDrainOptions): void;
+
+// @public (undocumented)
+export interface InstallDrainOptions {
+    deadlineMs?: number;
+    exit?: (code: number) => void;
+    flush?: () => Promise<void>;
+    // (undocumented)
+    lifecycle?: Lifecycle;
+}
+
+// @public
 export function installReporter(logger: ChassisLogger, options?: InstallReporterOptions): void;
 
 // @public (undocumented)
@@ -99,6 +136,22 @@ export interface InstallReporterOptions {
     exit?: (code: number) => void;
     flush?: () => Promise<void>;
 }
+
+// @public
+export interface Lifecycle {
+    drainers(): readonly Drainer[];
+    // (undocumented)
+    readonly draining: boolean;
+    markReady(): void;
+    // (undocumented)
+    readonly ready: boolean;
+    // (undocumented)
+    registerDrainer(fn: Drainer): void;
+    startDrain(): void;
+}
+
+// @public
+export const lifecycle: Lifecycle;
 
 // @public
 export function loadConfig<S extends TObject>(opts: LoadConfigOptions<S>): LoadedConfig<S>;
@@ -128,6 +181,9 @@ export interface LoadedConfig<S extends TObject> {
 }
 
 // @public
+export function registerDrainer(fn: Drainer): void;
+
+// @public
 export function reportException(logger: ChassisLogger, error: unknown, options: ReportOptions): void;
 
 // @public (undocumented)
@@ -142,10 +198,35 @@ export interface ReportOptions {
 }
 
 // @public
+export type RouteMeta = Omit<DeclarationsV1["http"]["routes"][number], "timeoutMs" | "public"> & {
+    timeoutMs?: number;
+};
+
+// @public
 export function runStartupSpan<T>(fn: () => Promise<T> | T): Promise<T>;
+
+// @public (undocumented)
+export interface Service<S extends TObject> {
+    declarations(): DeclarationsV1;
+    describe(): string[];
+    loadConfig(): LoadedConfig<S>;
+    // (undocumented)
+    readonly name: string;
+    start(): Promise<StartedService<S>>;
+}
 
 // @public
 export function shapeLine(raw: string, secrets?: Readonly<Record<string, string>>): string;
+
+// @public (undocumented)
+export interface StartedService<S extends TObject> {
+    // (undocumented)
+    config: LoadedConfig<S>;
+    // (undocumented)
+    lifecycle: Lifecycle;
+    // (undocumented)
+    logger: ChassisLogger;
+}
 
 // @public (undocumented)
 export const STARTUP_SPAN_NAME = "chassis.startup";
