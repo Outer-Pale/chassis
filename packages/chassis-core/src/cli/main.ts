@@ -9,6 +9,7 @@ const usage = `usage: chassis <command> [--service <file>] [--out <dir>]
   declarations export   write <out>/<name>/declarations.json (out defaults to contracts)
   config describe       print every setting with its source, secrets hidden
   openapi export        write <out>/<name>/openapi.yaml from the routes exported by --routes
+  migrate               apply the chassis and service migrations as <db>_owner (--dir is the service root, default .)
 --service defaults to src/main.ts, --routes to src/routes.ts`;
 
 function flag(args: readonly string[], name: string, fallback: string): string {
@@ -39,6 +40,27 @@ async function loadExporter(from: string): Promise<(input: { name: string; route
   return mod.exportOpenApi as (input: { name: string; routes: unknown }, out: string) => string;
 }
 
+interface DbModule {
+  migrate(opts: unknown): Promise<unknown>;
+  migrateOptionsFromEnv(opts: { service: string; serviceDir: string }): unknown;
+  MigrationDivergedError: new (...args: never[]) => Error & { track: string };
+}
+
+/** The `@outer-pale/chassis-db` of the service itself, so core needs no database dependency. */
+async function loadDb(from: string): Promise<DbModule> {
+  let path: string;
+  try {
+    path = createRequire(resolve(from)).resolve("@outer-pale/chassis-db");
+  } catch {
+    throw new Error("@outer-pale/chassis-db is not installed in this service");
+  }
+  const mod = (await import(pathToFileURL(path).href)) as Partial<DbModule>;
+  if (typeof mod.migrate !== "function" || typeof mod.migrateOptionsFromEnv !== "function") {
+    throw new Error("@outer-pale/chassis-db has no migrate; update it");
+  }
+  return mod as DbModule;
+}
+
 /** Runs the command line and returns the exit code. */
 export async function main(argv: readonly string[], write: (s: string) => void = (s) => process.stdout.write(s)): Promise<number> {
   const [a, b, ...rest] = argv;
@@ -57,6 +79,25 @@ export async function main(argv: readonly string[], write: (s: string) => void =
       const exportOpenApi = await loadExporter(file);
       write(`wrote ${exportOpenApi({ name: service.name, routes }, flag(rest, "--out", "contracts"))}\n`);
       return 0;
+    }
+    if (a === "migrate") {
+      // Only the `<svc>-migrate` container runs this; a service never migrates on start-up (D-09).
+      const flags = b === undefined ? rest : [b, ...rest]; // `migrate` has no subcommand, so b is the first flag
+      const serviceFile = flag(flags, "--service", "src/main.ts");
+      const service = await capture(serviceFile);
+      const db = await loadDb(serviceFile);
+      try {
+        const options = db.migrateOptionsFromEnv({ service: service.name, serviceDir: resolve(flag(flags, "--dir", ".")) });
+        const r = (await db.migrate(options)) as { applied: { chassis: string[]; service: string[] } };
+        write(`migrated ${service.name}: chassis ${r.applied.chassis.length} applied, service ${r.applied.service.length} applied\n`);
+        return 0;
+      } catch (e) {
+        if (e instanceof db.MigrationDivergedError) {
+          write(`${e.message}\n`);
+          return 1;
+        }
+        throw e;
+      }
     }
     if (a === "config" && b === "describe") {
       for (const line of (await capture(file)).describe()) write(`${line}\n`);

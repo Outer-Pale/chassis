@@ -49,6 +49,48 @@ export const DbSettings: Type.TObject<{
 export type DbSettings = Static<typeof DbSettings>;
 
 // @public
+export function migrate(opts: MigrateOptions): Promise<MigrateResult>;
+
+// @public
+export interface MigrateEnvOptions {
+    env?: Readonly<Record<string, string | undefined>>;
+    secretsRoot?: string;
+    // (undocumented)
+    service: string;
+    // (undocumented)
+    serviceDir: string;
+}
+
+// @public
+export interface MigrateOptions {
+    chassisDir?: string;
+    password: string;
+    service: string;
+    serviceDir: string;
+    // (undocumented)
+    settings: DbSettings;
+}
+
+// @public
+export function migrateOptionsFromEnv(opts: MigrateEnvOptions): MigrateOptions;
+
+// @public
+export interface MigrateResult {
+    // (undocumented)
+    applied: {
+        chassis: string[];
+        service: string[];
+    };
+}
+
+// @public
+export class MigrationDivergedError extends Error {
+    constructor(track: "chassis" | "service", cause: Error);
+    // (undocumented)
+    readonly track: "chassis" | "service";
+}
+
+// @public
 export class NoTenantError extends Error {
     constructor();
 }
