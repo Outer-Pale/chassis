@@ -19,6 +19,14 @@ export type AuthzInput = AuthzDeclaration & {
     calls: readonly string[];
 };
 
+// @public
+export interface BreakerReport {
+    // (undocumented)
+    event: "chassis.outbound.breaker_open";
+    // (undocumented)
+    target: string;
+}
+
 // Warning: (ae-forgotten-export) The symbol "Doc" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -64,6 +72,17 @@ export function createChassisLogger(options: ChassisLoggerOptions): ChassisLogge
 
 // @public
 export function createLifecycle(): Lifecycle;
+
+// @public
+export function createOutbound(options: CreateOutboundOptions): Outbound;
+
+// @public (undocumented)
+export interface CreateOutboundOptions {
+    // (undocumented)
+    report: OutboundReport;
+    // (undocumented)
+    targets: Record<string, OutboundTarget>;
+}
 
 // @public
 export const DeclarationsV1: Type.TObject<{
@@ -276,6 +295,61 @@ export interface LoadedConfig<S extends TObject> {
     readonly sources: Readonly<Record<string, ConfigSource>>;
 }
 
+// @public (undocumented)
+export interface Outbound {
+    // (undocumented)
+    close(): Promise<void>;
+    // (undocumented)
+    request(target: string, request: OutboundRequest): Promise<OutboundResponse>;
+}
+
+// @public
+export class OutboundDeadline extends Error {
+    constructor(target: string);
+    // (undocumented)
+    readonly target: string;
+}
+
+// @public (undocumented)
+export type OutboundReport = (report: BreakerReport) => void;
+
+// @public (undocumented)
+export interface OutboundRequest {
+    // (undocumented)
+    body?: string | Uint8Array;
+    // (undocumented)
+    headers?: Record<string, string>;
+    // (undocumented)
+    method: string;
+    // (undocumented)
+    path: string;
+    remainingMs: number;
+}
+
+// @public (undocumented)
+export interface OutboundResponse {
+    // (undocumented)
+    body: Buffer;
+    // (undocumented)
+    headers: Record<string, string | string[] | undefined>;
+    // (undocumented)
+    status: number;
+}
+
+// @public (undocumented)
+export interface OutboundTarget {
+    url: string;
+}
+
+// @public
+export class OutboundUnavailable extends Error {
+    constructor(target: string);
+    // (undocumented)
+    readonly retryable = true;
+    // (undocumented)
+    readonly target: string;
+}
+
 // @public
 export const PLATFORM_INDEX_PATH = "/etc/chassis/platform/index.json";
 
@@ -369,6 +443,18 @@ export const STARTUP_SPAN_NAME = "chassis.startup";
 //
 // @public (undocumented)
 export type SubscriptionDeclaration = Static<typeof Subscription>;
+
+// @public
+export class UpstreamError extends Error {
+    constructor(target: string, message: string, options?: {
+        status?: number;
+        cause?: unknown;
+    });
+    // (undocumented)
+    readonly status: number | undefined;
+    // (undocumented)
+    readonly target: string;
+}
 
 // (No @packageDocumentation comment for this package)
 

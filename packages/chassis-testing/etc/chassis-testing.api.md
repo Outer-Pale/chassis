@@ -4,6 +4,7 @@
 
 ```ts
 
+import { IncomingHttpHeaders } from 'node:http';
 import { JWK } from 'jose';
 
 // @public
@@ -210,6 +211,42 @@ export interface ExpectedOutbox {
 }
 
 // @public
+export interface FakeOpenFga {
+    allow(user: string, relation: string, object: string): void;
+    failNext(n: number, kind: FakeOpenFgaFailure): void;
+    requests(): readonly FakeOpenFgaRequest[];
+    revoke(user: string, relation: string, object: string): void;
+    // (undocumented)
+    stop(): Promise<void>;
+    // (undocumented)
+    readonly url: string;
+}
+
+// @public
+export type FakeOpenFgaFailure = "503" | "hang" | "malformed";
+
+// @public (undocumented)
+export interface FakeOpenFgaOptions {
+    // (undocumented)
+    readonly modelId: string;
+    readonly presharedKey: string;
+    // (undocumented)
+    readonly storeId: string;
+    readonly tuples?: readonly (readonly [string, string, string])[];
+}
+
+// @public
+export interface FakeOpenFgaRequest {
+    readonly body: unknown;
+    // (undocumented)
+    readonly headers: IncomingHttpHeaders;
+    // (undocumented)
+    readonly method: string;
+    // (undocumented)
+    readonly path: string;
+}
+
+// @public
 export const GLOBAL_MARKER = "-- chassis:global";
 
 // @public
@@ -400,12 +437,20 @@ export interface SeededRows {
 export function seedTenantRows(superuser: ConformanceConnection, table: string, columns?: Record<string, unknown>): Promise<SeededRows>;
 
 // @public
+export function startFakeOpenFga(options: FakeOpenFgaOptions): Promise<FakeOpenFga>;
+
+// @public
 export function startTestJwks(options?: {
     alg?: TestJwksAlg;
 }): Promise<TestJwks>;
 
 // @public
 export function startTestKafka(): Promise<TestKafka>;
+
+// @public
+export function startTestOpenFga(options?: {
+    presharedKey?: string;
+}): Promise<TestOpenFga>;
 
 // @public
 export function startTestPostgres(opts: StartTestPostgresOptions): Promise<TestPostgres>;
@@ -457,6 +502,16 @@ export interface TestKafka {
     exec(command: readonly string[]): Promise<string>;
     // (undocumented)
     stop(): Promise<void>;
+}
+
+// @public
+export interface TestOpenFga {
+    createStore(name: string): Promise<string>;
+    readonly presharedKey: string;
+    // (undocumented)
+    stop(): Promise<void>;
+    readonly url: string;
+    writeModel(storeId: string, model: unknown): Promise<string>;
 }
 
 // @public
