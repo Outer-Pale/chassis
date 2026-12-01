@@ -4,8 +4,76 @@
 
 ```ts
 
+import { ChassisLogger } from '@outer-pale/chassis-core';
+import { FastifyInstance } from 'fastify';
+import type { FastifyReply } from 'fastify';
+import type { FastifyRequest } from 'fastify';
+import { Lifecycle } from '@outer-pale/chassis-core';
+import type { RouteMeta } from '@outer-pale/chassis-core';
+import type { TSchema } from 'typebox';
+
 // @public
-export const chassisHttp: "@outer-pale/chassis-http";
+export function checkRoutes(routes: readonly RouteDeclaration[]): string[];
+
+// @public
+export const DEFAULT_TIMEOUT_MS = 15000;
+
+// @public
+export const fastifyPath: (path: string) => string;
+
+// @public
+export const HEALTH_PATHS: readonly string[];
+
+// @public
+export function http(options: HttpOptions): Promise<FastifyInstance>;
+
+// @public (undocumented)
+export interface HttpOptions {
+    lifecycle?: Lifecycle;
+    // (undocumented)
+    logger: ChassisLogger;
+    // (undocumented)
+    routes: readonly RouteDeclaration[];
+    trustProxy?: string | readonly string[];
+}
+
+// @public
+export const KEEP_ALIVE_TIMEOUT_MS = 65000;
+
+// @public
+export const MAX_TIMEOUT_MS = 18000;
+
+// @public
+export function registerHealth(app: FastifyInstance, lifecycle: Lifecycle): void;
+
+// @public
+export interface RouteDeclaration extends Omit<RouteMeta, "timeoutMs"> {
+    bodyLimit?: number;
+    // (undocumented)
+    handler: (request: FastifyRequest, reply: FastifyReply) => unknown;
+    // (undocumented)
+    schema: RouteSchemas;
+    timeoutMs?: number;
+}
+
+// @public
+export class RouteError extends Error {
+    constructor(errors: readonly string[]);
+    // (undocumented)
+    readonly errors: readonly string[];
+}
+
+// @public
+export function routeMeta(routes: readonly RouteDeclaration[]): RouteMeta[];
+
+// @public
+export interface RouteSchemas {
+    body?: TSchema;
+    params?: TSchema;
+    // (undocumented)
+    query?: TSchema;
+    response: Readonly<Record<number, TSchema>>;
+}
 
 // (No @packageDocumentation comment for this package)
 

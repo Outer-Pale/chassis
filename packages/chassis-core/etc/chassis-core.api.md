@@ -48,6 +48,9 @@ export type ContextKind = "request" | "message" | "job" | "system";
 export function createChassisLogger(options: ChassisLoggerOptions): ChassisLogger;
 
 // @public
+export function createLifecycle(): Lifecycle;
+
+// @public
 export const DeclarationsV1: Type.TObject<{
     schemaVersion: Type.TLiteral<1>;
     service: Type.TObject<{

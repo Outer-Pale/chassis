@@ -96,10 +96,11 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
     // The 10 s connection timeout guards idle sockets; a route may legitimately run longer (REQ-4.14).
     const socket = request.raw.socket;
     const own = request.routeOptions.config as { timeoutMs?: number } | undefined;
-    if (own?.timeoutMs !== undefined) {
+    if (own?.timeoutMs !== undefined && typeof socket.setTimeout === "function") {
       socket.setTimeout(own.timeoutMs + SOCKET_SLACK_MS);
+      // Back to what Node sets for an idle keep-alive socket.
       reply.raw.once("close", () => {
-        if (!socket.destroyed) socket.setTimeout(CONNECTION_TIMEOUT_MS);
+        if (!socket.destroyed) socket.setTimeout(KEEP_ALIVE_TIMEOUT_MS);
       });
     }
     const path = request.url.split("?")[0] ?? "";
