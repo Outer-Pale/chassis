@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import type { Db, SessionClient, Trx } from "@outer-pale/chassis-db";
 import type { Envelope } from "../envelope.js";
 import type { RecordPosition } from "./delivery.js";
@@ -46,9 +47,6 @@ export interface OutsideHandlerRegistration {
 /** The text of the failure when an outsideTransaction handler returns without calling `commit`. */
 export const NO_COMMIT_ERROR = "outsideTransaction handler returned without calling commit()";
 
-/** A parked or retried record cannot yet run an outsideTransaction handler (the retry timer and redrive run in a transaction). */
-export const OUTSIDE_NOT_RETRIABLE = "outsideTransaction handlers are not retried or redriven by the chassis yet; discard the record or fix and resend it";
-
 /** Turns a registration of either mode into the resolved form the loop, the retry timer and redrive share. */
 export function resolveRegistration(h: { readonly mode?: "transaction" | "outsideTransaction"; readonly handle: Handler | OutsideHandler }, problems: (payload: unknown) => string[]): ResolvedHandler {
   if (h.mode === "outsideTransaction") {
@@ -56,8 +54,8 @@ export function resolveRegistration(h: { readonly mode?: "transaction" | "outsid
     return {
       problems,
       outside,
-      // The retry timer and redrive call `handle(trx, message)`: for this mode that must fail, never run the handler in a transaction.
-      handle: () => Promise.reject(new Error(OUTSIDE_NOT_RETRIABLE)),
+      // The retry timer and redrive branch on `outside` and call `runOutside`; nothing calls `handle(trx, message)` for this mode.
+      handle: () => Promise.reject(new Error("an outsideTransaction handler is run by runOutside, never inside a transaction")),
     };
   }
   return { problems, handle: h.handle as Handler };
@@ -79,6 +77,25 @@ export function finishDelivery(at: RecordPosition): Finish {
   };
 }
 
+/** The position of a parked record: what the retry timer and redrive hand to `runOutside` and `parkedFinish`. */
+export interface ParkedPosition {
+  readonly topic: string;
+  readonly partition: number;
+  readonly offset: bigint;
+}
+
+/** The parked row of a retried or redriven record: success deletes exactly that row, in the same transaction as the inbox row. */
+export function parkedFinish(subscriber: string, partitionKey: string, at: ParkedPosition): Finish {
+  return {
+    raw: async (conn) => {
+      await conn.query("delete from chassis_parked where subscriber = $1 and partition_key = $2 and topic = $3 and kafka_partition = $4 and kafka_offset = $5", [subscriber, partitionKey, at.topic, at.partition, at.offset.toString()]);
+    },
+    tx: async (trx) => {
+      await sql`delete from chassis_parked where subscriber = ${subscriber} and partition_key = ${partitionKey} and topic = ${at.topic} and kafka_partition = ${at.partition} and kafka_offset = ${at.offset.toString()}`.execute(trx);
+    },
+  };
+}
+
 /** The hash both the transaction lock and the session lock use, so redrive and the consumer meet on one key (design checkpoint 4.2). */
 const LOCK_KEY = "hashtext($1::text || ':' || $2::text)";
 
@@ -90,6 +107,12 @@ export interface OutsideRun {
   readonly message: ConsumedMessage;
   readonly handle: OutsideHandler;
   readonly finish: Finish;
+  /**
+   * Set by the retry timer and redrive: the record is this parked head. It does not wait behind itself, and it is
+   * only run while its parked row still exists under the lock. The live consumer path leaves this unset, so it keeps
+   * waiting behind any parked record of its key.
+   */
+  readonly parkedHead?: ParkedPosition;
 }
 
 /** How the run ended. `failure` is the handler's error or the missing commit; the caller parks the record, after the lock is gone. */
@@ -97,6 +120,8 @@ export type OutsideResult =
   | { readonly kind: "handled" }
   | { readonly kind: "duplicate" }
   | { readonly kind: "behind" }
+  /** Only with `parkedHead`: the parked row is gone (redriven or discarded meanwhile), so nothing ran. */
+  | { readonly kind: "changed" }
   | { readonly kind: "failed"; readonly failure: unknown };
 
 /** The inbox row and the finish statement as plain queries, in one transaction on `conn`. */
@@ -124,6 +149,13 @@ async function commitWithAudit(run: OutsideRun, audit: CommitAudit): Promise<voi
   });
 }
 
+/** The parked-row check: any parked row of the key, except the head being retried. */
+function behindQuery(run: OutsideRun, lockArgs: string[]): [string, unknown[]] {
+  const head = run.parkedHead;
+  if (head === undefined) return ["select 1 from chassis_parked where subscriber = $1 and partition_key = $2 limit 1", lockArgs];
+  return ["select 1 from chassis_parked where subscriber = $1 and partition_key = $2 and not (topic = $3 and kafka_partition = $4 and kafka_offset = $5) limit 1", [...lockArgs, head.topic, head.partition, head.offset.toString()]];
+}
+
 /**
  * Runs an `outsideTransaction` handler (design checkpoint 4.2, E7-C-9). The caller has already done the delivery
  * count, sender, schema, parked-key and inbox-read checks. This takes the key's lock as a session lock on a dedicated
@@ -149,7 +181,9 @@ export async function runOutside(run: OutsideRun): Promise<OutsideResult> {
           throw error;
         }
         result = { kind: "duplicate" };
-      } else if ((await conn.query("select 1 from chassis_parked where subscriber = $1 and partition_key = $2 limit 1", lockArgs)).rows.length > 0) {
+      } else if (run.parkedHead !== undefined && (await conn.query("select 1 from chassis_parked where subscriber = $1 and partition_key = $2 and topic = $3 and kafka_partition = $4 and kafka_offset = $5", [...lockArgs, run.parkedHead.topic, run.parkedHead.partition, run.parkedHead.offset.toString()])).rows.length === 0) {
+        result = { kind: "changed" };
+      } else if ((await conn.query(...behindQuery(run, lockArgs))).rows.length > 0) {
         result = { kind: "behind" };
       } else {
         let committed = false;

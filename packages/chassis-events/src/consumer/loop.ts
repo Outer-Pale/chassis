@@ -253,6 +253,7 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
       deps.onParked?.(partitionKey);
       return "parked";
     }
+    if (ran.kind === "changed") throw new Error("unreachable: a live record has no parked head");
     failure = ran.failure;
   }
 
