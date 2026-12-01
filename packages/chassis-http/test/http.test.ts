@@ -13,7 +13,7 @@ const route = (over: Partial<RouteDeclaration> = {}): RouteDeclaration => ({
   path: "/v1/things",
   auth: "internal",
   callers: "person",
-  idempotent: true,
+  idempotent: "optional",
   schema: { response: { 200: echo } },
   handler: () => ({ ok: true }),
   ...over,

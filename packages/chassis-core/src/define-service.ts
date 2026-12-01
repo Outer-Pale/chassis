@@ -24,6 +24,8 @@ export interface DefineServiceOptions<S extends TObject> {
   /** Services this one calls. Each needs a setting `uses.<name>.url` in the configuration. */
   uses?: readonly string[];
   http: { port?: number; routes: readonly RouteMeta[] };
+  /** The service has its own database; `poolMax` is its connection pool size (D-07). Omit for a service without one. */
+  database?: { poolMax: number };
 }
 
 export interface StartedService<S extends TObject> {
@@ -114,6 +116,7 @@ export function defineService<S extends TObject>(options: DefineServiceOptions<S
         uses: [...uses],
         secrets: [...(options.config.secrets ?? [])],
         calls: [],
+        ...(options.database === undefined ? {} : { database: { poolMax: options.database.poolMax } }),
       };
     },
     loadConfig: load,

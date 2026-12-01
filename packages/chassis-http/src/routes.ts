@@ -8,6 +8,8 @@ export const DEFAULT_TIMEOUT_MS = 15_000;
 export const MAX_TIMEOUT_MS = 18_000;
 
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
+const CHANGE_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const IDEMPOTENCY_VALUES: ReadonlySet<unknown> = new Set(["required", "optional", "none"]);
 
 /** The schemas a route declares (ADR 0005 rule H-1). All are TypeBox 1.x schemas, validated as JSON Schema 2020-12. */
 export interface RouteSchemas {
@@ -20,8 +22,16 @@ export interface RouteSchemas {
   response: Readonly<Record<number, TSchema>>;
 }
 
+/**
+ * How a route handles an `Idempotency-Key` (ID-8, D-08). `required`: the key must be sent;
+ * `optional`: it may be; `none`: the route takes none (only none-internal routes and `permissions`).
+ */
+export type Idempotency = "required" | "optional" | "none";
+
 /** One route of a service. Its metadata part matches `RouteMeta`, so declarations export reads the same list. */
-export interface RouteDeclaration extends Omit<RouteMeta, "timeoutMs"> {
+export interface RouteDeclaration extends Omit<RouteMeta, "timeoutMs" | "idempotent"> {
+  /** Required on POST, PUT, PATCH and DELETE. The declarations record it as a boolean (see `routeMeta`). */
+  idempotent?: Idempotency;
   schema: RouteSchemas;
   handler: (request: FastifyRequest, reply: FastifyReply) => unknown;
   /** Defaults to 15000; more than 18000 is a configuration error. */
@@ -45,6 +55,9 @@ const isSchema = (v: unknown): boolean => typeof v === "object" && v !== null;
 /** The only service that may declare `auth: "none-internal"`: it issues the internal tokens (REQ-5.5). */
 export const NONE_INTERNAL_SERVICE = "edge-auth";
 
+/** The other service that may declare `idempotent: "none"` on an ordinary route (owner ruling D-005). */
+export const PERMISSIONS_SERVICE = "permissions";
+
 /**
  * Every reason these routes cannot be registered. Empty when they can. `service` is the service's
  * own name; without it (or with any name but `edge-auth`) a `none-internal` route is refused.
@@ -58,6 +71,11 @@ export function checkRoutes(routes: readonly RouteDeclaration[], service?: strin
     }
     if ((r as { public?: unknown }).public !== undefined && (r as { public?: unknown }).public !== false) {
       errors.push(`${id}: public routes are refused; every route needs an internal token`);
+    }
+    if (CHANGE_METHODS.has(r.method) && !IDEMPOTENCY_VALUES.has(r.idempotent)) {
+      errors.push(`${id}: idempotent must be 'required', 'optional' or 'none'`);
+    } else if (r.idempotent === "none" && r.auth !== "none-internal" && service !== PERMISSIONS_SERVICE) {
+      errors.push(`${id}: 'none' is only allowed on none-internal routes or in ${PERMISSIONS_SERVICE}`);
     }
     const s = (r.schema ?? {}) as Partial<RouteSchemas>;
     const codes = Object.entries(s.response ?? {});
@@ -85,7 +103,7 @@ export function routeMeta(routes: readonly RouteDeclaration[]): RouteMeta[] {
     path: r.path,
     auth: r.auth,
     callers: r.callers,
-    idempotent: r.idempotent,
+    idempotent: r.method === "GET" || r.idempotent !== "none",
     ...(r.timeoutMs === undefined ? {} : { timeoutMs: r.timeoutMs }),
   }));
 }

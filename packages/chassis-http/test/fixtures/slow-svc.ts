@@ -11,7 +11,7 @@ const routes: RouteDeclaration[] = [
     path: "/v1/slow",
     auth: "internal",
     callers: "person",
-    idempotent: true,
+    idempotent: "optional",
     schema: { response: { 200: Type.Object({ done: Type.Boolean() }) } },
     handler: async (request) => {
       await new Promise((resolve) => setTimeout(resolve, Number(process.env["FIXTURE_SLOW_MS"] ?? 10_000)));

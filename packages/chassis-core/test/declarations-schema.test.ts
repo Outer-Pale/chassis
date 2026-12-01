@@ -34,4 +34,26 @@ describe("declarations schema v1", () => {
   it("rejects an unknown key", () => {
     expect(Value.Check(DeclarationsV1, { ...golden(), extra: 1 })).toBe(false);
   });
+
+  it("accepts database: { poolMax: 10 }", () => {
+    expect(Value.Check(DeclarationsV1, { ...golden(), database: { poolMax: 10 } })).toBe(true);
+  });
+
+  it("accepts a document without database", () => {
+    const d = golden();
+    delete d.database;
+    expect(Value.Check(DeclarationsV1, d)).toBe(true);
+  });
+
+  it("rejects an empty database", () => {
+    expect(Value.Check(DeclarationsV1, { ...golden(), database: {} })).toBe(false);
+  });
+
+  it("rejects poolMax 0", () => {
+    expect(Value.Check(DeclarationsV1, { ...golden(), database: { poolMax: 0 } })).toBe(false);
+  });
+
+  it("rejects an extra key inside database", () => {
+    expect(Value.Check(DeclarationsV1, { ...golden(), database: { poolMax: 10, extra: 1 } })).toBe(false);
+  });
 });

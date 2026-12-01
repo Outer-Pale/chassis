@@ -55,6 +55,12 @@ export const DeclarationsV1 = Type.Object(
       uniqueItems: true,
     }),
     calls: Type.Array(Type.Unknown(), { maxItems: 0 }),
+    database: Type.Optional(
+      Type.Object(
+        { poolMax: Type.Integer({ minimum: 1, maximum: 100 }) },
+        { additionalProperties: false },
+      ),
+    ),
   },
   {
     additionalProperties: false,

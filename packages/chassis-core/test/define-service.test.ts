@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
+import Type from "typebox";
 import { describe, expect, it } from "vitest";
+import { defineService } from "@outer-pale/chassis-core";
 
 const main = new URL("./fixtures/svc/main.ts", import.meta.url).pathname;
 const withSecret = new URL("./fixtures/svc/with-secret.ts", import.meta.url).pathname;
@@ -64,5 +66,23 @@ describe("chassis config describe", () => {
     expect(r.stdout).toContain('greeting = "hi" (override from GREETING)');
     expect(r.stdout).toContain("db-password = <hidden> (secret file)");
     expect(r.stdout).not.toContain("hunter2");
+  });
+});
+
+describe("defineService database declaration (D-07)", () => {
+  const define = (database?: { poolMax: number }) =>
+    defineService({
+      name: "sample",
+      config: { schema: Type.Object({}), file: "none.yaml" },
+      http: { routes: [] },
+      ...(database === undefined ? {} : { database }),
+    });
+
+  it("exports database: { poolMax: 10 } when given", () => {
+    expect(define({ poolMax: 10 }).declarations().database).toEqual({ poolMax: 10 });
+  });
+
+  it("exports no database key when absent", () => {
+    expect("database" in define().declarations()).toBe(false);
   });
 });

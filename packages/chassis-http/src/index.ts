@@ -4,12 +4,13 @@ export { HEALTH_PATHS, registerHealth } from "./health.js";
 export {
   DEFAULT_TIMEOUT_MS,
   MAX_TIMEOUT_MS,
+  PERMISSIONS_SERVICE,
   RouteError,
   checkRoutes,
   fastifyPath,
   routeMeta,
 } from "./routes.js";
-export type { RouteDeclaration, RouteSchemas } from "./routes.js";
+export type { Idempotency, RouteDeclaration, RouteSchemas } from "./routes.js";
 export { PROBLEM_TYPE_BASE, Problem, ProblemException, problem } from "./problem.js";
 export type { ProblemInit } from "./problem.js";
 export { chassisErrorHandler, installErrorHandler } from "./error-handler.js";
