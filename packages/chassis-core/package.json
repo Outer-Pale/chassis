@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-core",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Chassis core: configuration, logging, telemetry and service lifecycle.",
   "type": "module",
   "license": "UNLICENSED",

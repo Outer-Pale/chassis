@@ -1,5 +1,11 @@
 # @outer-pale/chassis-testing
 
+## 0.1.3
+
+### Patch Changes
+
+- Add the `none-internal` route kind, allowed only in a service named `edge-auth`, and `mintAccessToken` with RSA test keys for Keycloak-like tokens. `conformance()` skips token checks on `none-internal` routes with a stated reason.
+
 ## 0.1.2
 
 ### Patch Changes
