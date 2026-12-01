@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-tsconfig",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Shared TypeScript configuration for chassis packages and services.",
   "type": "module",
   "files": [
