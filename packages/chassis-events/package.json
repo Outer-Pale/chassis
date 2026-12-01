@@ -13,7 +13,8 @@
     "registry": "https://npm.pkg.github.com"
   },
   "files": [
-    "dist"
+    "dist",
+    "bin"
   ],
   "exports": {
     ".": {
@@ -44,5 +45,8 @@
     "@platformatic/kafka": "catalog:",
     "kysely": "0.29.9",
     "typebox": "catalog:"
+  },
+  "bin": {
+    "chassis-redrive": "bin/redrive.js"
   }
 }

@@ -10,6 +10,7 @@ const usage = `usage: chassis <command> [--service <file>] [--out <dir>]
   config describe       print every setting with its source, secrets hidden
   openapi export        write <out>/<name>/openapi.yaml from the routes exported by --routes
   migrate               apply the chassis and service migrations as <db>_owner (--dir is the service root, default .)
+  events discard        remove a key's first parked record and audit it: events discard <subscriber> <key> [--reason <text>] [--wiring <file>]
 --service defaults to src/main.ts, --routes to src/routes.ts`;
 
 function flag(args: readonly string[], name: string, fallback: string): string {
@@ -61,6 +62,23 @@ async function loadDb(from: string): Promise<DbModule> {
   return mod as DbModule;
 }
 
+interface EventsModule {
+  discard(opts: { db: unknown; service: string; subscriber: string; key: string; reason?: string }): Promise<{ topic: string; partition: number; offset: bigint; ceId: string } | undefined>;
+}
+
+/** The `@outer-pale/chassis-events` of the service itself, so core needs no events dependency. */
+async function loadEvents(from: string): Promise<EventsModule> {
+  let path: string;
+  try {
+    path = createRequire(resolve(from)).resolve("@outer-pale/chassis-events");
+  } catch {
+    throw new Error("@outer-pale/chassis-events is not installed in this service");
+  }
+  const mod = (await import(pathToFileURL(path).href)) as Partial<EventsModule>;
+  if (typeof mod.discard !== "function") throw new Error("@outer-pale/chassis-events has no discard; update it");
+  return mod as EventsModule;
+}
+
 /** Runs the command line and returns the exit code. */
 export async function main(argv: readonly string[], write: (s: string) => void = (s) => process.stdout.write(s)): Promise<number> {
   const [a, b, ...rest] = argv;
@@ -96,6 +114,39 @@ export async function main(argv: readonly string[], write: (s: string) => void =
           return 1;
         }
         throw e;
+      }
+    }
+    if (a === "events" && b === "discard") {
+      // An operator's command from the service container's shell; no route reaches it (E7-C-3).
+      const positional: string[] = [];
+      for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i]?.startsWith("--") === true) i += 1;
+        else positional.push(rest[i] as string);
+      }
+      const [subscriber, key] = positional;
+      if (subscriber === undefined || key === undefined || positional.length !== 2) {
+        write(`${usage}\n`);
+        return 2;
+      }
+      const service = await capture(file);
+      const declared = service.declarations().events?.subscriptions.some((s) => s.subscriber === subscriber) === true;
+      if (!declared) throw new Error(`${service.name} declares no subscriber ${subscriber}`);
+      const events = await loadEvents(file);
+      const wiringFile = flag(rest, "--wiring", "src/redrive-wiring.ts");
+      const mod = (await import(pathToFileURL(resolve(wiringFile)).href)) as { wiring?: unknown };
+      const wiring = (typeof mod.wiring === "function" ? await (mod.wiring as () => unknown)() : mod.wiring) as { db?: unknown; close?: () => Promise<void> } | undefined;
+      if (wiring?.db === undefined) throw new Error(`${wiringFile} must export \`wiring\`: { db, handlers }`);
+      try {
+        const reason = flag(rest, "--reason", "");
+        const gone = await events.discard({ db: wiring.db, service: service.name, subscriber, key, ...(reason === "" ? {} : { reason }) });
+        if (gone === undefined) {
+          write(`nothing parked for ${subscriber} ${key}\n`);
+          return 1;
+        }
+        write(`discarded ${subscriber} ${key}: ${gone.topic}/${gone.partition}/${gone.offset} (ce_id ${gone.ceId}), audited as ${service.name}.audit.discard.v1\n`);
+        return 0;
+      } finally {
+        await (wiring.close ?? (wiring.db as { destroy(): Promise<void> }).destroy.bind(wiring.db))();
       }
     }
     if (a === "config" && b === "describe") {
