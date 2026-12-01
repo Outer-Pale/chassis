@@ -16,10 +16,31 @@ import type { TSchema } from 'typebox';
 import Type from 'typebox';
 
 // @public
+export const AuthSettings: Type.TObject<{
+    issuer: Type.TString;
+    jwksUrl: Type.TString;
+}>;
+
+// @public (undocumented)
+export type AuthSettings = Static<typeof AuthSettings>;
+
+// @public
+export type Caller = Readonly<Pick<InternalTokenClaims, "sub" | "client_id" | "tenant" | "scope" | "jti">>;
+
+// @public
 export function chassisErrorHandler(logger: ChassisLogger): (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => FastifyReply;
 
 // @public
 export function checkRoutes(routes: readonly RouteDeclaration[]): string[];
+
+// @public
+export function createInternalTokenVerifier(options: VerifierOptions): (token: string) => Promise<InternalTokenClaims>;
+
+// @public
+export const DEFAULT_AUTH_ISSUER = "http://edge-auth:8080";
+
+// @public
+export const DEFAULT_AUTH_JWKS_URL = "http://edge-auth:8080/.well-known/jwks.json";
 
 // @public
 export const DEFAULT_TIMEOUT_MS = 15000;
@@ -35,6 +56,7 @@ export function http(options: HttpOptions): Promise<FastifyInstance>;
 
 // @public (undocumented)
 export interface HttpOptions {
+    auth: VerifierOptions;
     lifecycle?: Lifecycle;
     // (undocumented)
     logger: ChassisLogger;
@@ -45,6 +67,28 @@ export interface HttpOptions {
 
 // @public
 export function installErrorHandler(app: FastifyInstance, logger: ChassisLogger): void;
+
+// @public
+export const INTERNAL_TOKEN_HEADER = "x-chassis-internal-token";
+
+// @public
+export const InternalTokenClaims: Type.TObject<{
+    iss: Type.TString;
+    aud: Type.TString;
+    sub: Type.TString;
+    client_id: Type.TString;
+    tenant: Type.TString;
+    scope: Type.TString;
+    jti: Type.TString;
+    iat: Type.TInteger;
+    exp: Type.TInteger;
+}>;
+
+// @public (undocumented)
+export type InternalTokenClaims = Static<typeof InternalTokenClaims>;
+
+// @public
+export function internalTokenHook(verify: (token: string) => Promise<InternalTokenClaims>): (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
 
 // @public
 export const KEEP_ALIVE_TIMEOUT_MS = 65000;
@@ -130,6 +174,16 @@ export interface RouteSchemas {
     // (undocumented)
     query?: TSchema;
     response: Readonly<Record<number, TSchema>>;
+}
+
+// @public
+export interface VerifierOptions {
+    // (undocumented)
+    audience: string;
+    // (undocumented)
+    issuer: string;
+    // (undocumented)
+    jwksUrl: string;
 }
 
 // (No @packageDocumentation comment for this package)
