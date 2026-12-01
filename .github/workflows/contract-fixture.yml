@@ -51,6 +51,7 @@ jobs:
           "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint contracts/contract-fixture/openapi.yaml --ruleset "$ruleset" --fail-severity error
       - name: Each gate is red on its broken fixture, for the expected reason
         run: |
+          # shellcheck disable=SC2329 # the helper functions are called through "$@" in expect_red
           set -uo pipefail
           root=$PWD
           oasdiff="$(go env GOPATH)/bin/oasdiff"
