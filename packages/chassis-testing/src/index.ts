@@ -42,3 +42,5 @@ export {
   readOutboxAs,
 } from "./conformance-events.js";
 export type { ConformanceEvents, EventCaller, EventCheckContext, EventProbeContext, EventProbes } from "./conformance-events.js";
+export { startTestOpenFga } from "./openfga.js";
+export type { TestOpenFga } from "./openfga.js";
