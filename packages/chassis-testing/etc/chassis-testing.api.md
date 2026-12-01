@@ -343,6 +343,9 @@ export function startTestJwks(options?: {
 }): Promise<TestJwks>;
 
 // @public
+export function startTestKafka(): Promise<TestKafka>;
+
+// @public
 export function startTestPostgres(opts: StartTestPostgresOptions): Promise<TestPostgres>;
 
 // @public
@@ -384,6 +387,15 @@ export interface TestJwks {
 
 // @public
 export type TestJwksAlg = "EdDSA" | "RS256";
+
+// @public
+export interface TestKafka {
+    readonly bootstrap: string;
+    createTopic(name: string, partitions: number): Promise<void>;
+    exec(command: readonly string[]): Promise<string>;
+    // (undocumented)
+    stop(): Promise<void>;
+}
 
 // @public
 export interface TestPostgres {

@@ -5,6 +5,7 @@
 ```ts
 
 import type { ChangeResult } from '@outer-pale/chassis-db';
+import type { Db } from '@outer-pale/chassis-db';
 import type { DeleteResult } from '@outer-pale/chassis-db';
 import type { EventsInput } from '@outer-pale/chassis-core';
 import { Static } from 'typebox';
@@ -45,6 +46,20 @@ export function commandTopic(target: string): string;
 
 // @public
 export function commandType(target: string, command: string, majorVersion: number): string;
+
+// @public
+export interface ConsumedMessage {
+    readonly data: unknown;
+    readonly envelope: Envelope;
+    // (undocumented)
+    readonly key: string | null;
+    // (undocumented)
+    readonly offset: bigint;
+    // (undocumented)
+    readonly partition: number;
+    // (undocumented)
+    readonly topic: string;
+}
 
 // @public
 export interface ContextColumns {
@@ -183,6 +198,9 @@ export function eventTopic(service: string, aggregate: string): string;
 // @public
 export function eventType(service: string, aggregate: string, verb: string, majorVersion: number): string;
 
+// @public
+export type Handler = (trx: Trx, message: ConsumedMessage) => Promise<void>;
+
 // @public (undocumented)
 export type HeaderRecord = Record<string, string>;
 
@@ -267,6 +285,45 @@ export type ReadHeadersResult = {
     missing: string[];
     invalid: string[];
 };
+
+// @public
+export function subscribe(options: SubscribeOptions): Subscription;
+
+// @public
+export interface SubscribeKafka {
+    // (undocumented)
+    brokers: string[];
+    // (undocumented)
+    clientId?: string;
+    // (undocumented)
+    password?: string;
+    // (undocumented)
+    username?: string;
+}
+
+// @public (undocumented)
+export interface SubscribeOptions {
+    // (undocumented)
+    db: Db;
+    handlers: Record<string, Handler>;
+    // (undocumented)
+    kafka: SubscribeKafka;
+    // Warning: (ae-forgotten-export) The symbol "LoopLogger" needs to be exported by the entry point index.d.ts
+    //
+    // (undocumented)
+    logger?: LoopLogger;
+    retryDelayMs?: number;
+    subscriber: string;
+    // (undocumented)
+    topics: string[];
+}
+
+// @public (undocumented)
+export interface Subscription {
+    readonly closed: Promise<void>;
+    start(): Promise<void>;
+    stop(): Promise<void>;
+}
 
 // @public
 export function toCloudEvent(envelope: Envelope, data: unknown): Record<string, unknown>;

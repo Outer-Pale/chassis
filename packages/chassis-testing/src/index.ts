@@ -29,3 +29,5 @@ export { schemaGates } from "./schema-gates.js";
 export type { SchemaFinding, SchemaGate, SchemaGatesOptions, SchemaGatesResult } from "./schema-gates.js";
 export { assertOutbox, readOutbox } from "./outbox-assert.js";
 export type { ExpectedOutbox, OutboxAdmin, OutboxQueryClient, OutboxRecord } from "./outbox-assert.js";
+export { startTestKafka } from "./kafka.js";
+export type { TestKafka } from "./kafka.js";
