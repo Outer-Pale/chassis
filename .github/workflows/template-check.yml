@@ -62,6 +62,10 @@ jobs:
           ./services/probe/package.json
           ./services/probe/src/config.ts
           ./services/probe/src/main.ts
+          ./services/probe/src/routes/example.ts
+          ./services/probe/src/routes/index.ts
+          ./services/probe/test/conformance.test.ts
+          ./services/probe/test/example.test.ts
           ./services/probe/tsconfig.json
           LIST
           diff "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
@@ -114,7 +118,13 @@ jobs:
           set -euo pipefail
           cd "$WS"
           pnpm --filter probe check
-          pnpm --filter probe test
+          pnpm --filter probe test --reporter=verbose 2>&1 | tee "$RUNNER_TEMP/test.log"
+          # The example route answers 200 with a minted token, and the six conformance checks ran and passed.
+          grep -F 'GET /v1/examples/42 returns 200' "$RUNNER_TEMP/test.log"
+          for name in 'identity: forged header ignored' 'identity: ID token refused' 'identity: wrong aud refused' \
+                      'identity: HS256 refused' 'problem: shape' 'deadline: 504'; do
+            grep -F "$name" "$RUNNER_TEMP/test.log" | grep -qF '✓' || { echo "::error::conformance check not passing: $name"; exit 1; }
+          done
 
       - name: The declarations the service exports match the committed ones (the chassis version aside)
         run: |
@@ -123,6 +133,9 @@ jobs:
           pnpm exec chassis declarations export --out "$RUNNER_TEMP/contracts"
           diff <(jq -S 'del(.service.chassisVersion)' "$RUNNER_TEMP/contracts/probe/declarations.json") \
                <(jq -S 'del(.service.chassisVersion)' ../../contracts/probe/declarations.json)
+          # The route list reaches the OpenAPI export too.
+          pnpm exec chassis openapi export --routes src/routes/index.ts --out "$RUNNER_TEMP/contracts"
+          grep -q '/v1/examples/{id}' "$RUNNER_TEMP/contracts/probe/openapi.yaml"
 
       - name: Build the image with the token as a BuildKit secret
         run: |

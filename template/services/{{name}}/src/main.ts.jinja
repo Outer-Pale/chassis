@@ -1,17 +1,18 @@
 import { defineService } from "@outer-pale/chassis-core";
-import { http } from "@outer-pale/chassis-http";
+import { http, routeMeta } from "@outer-pale/chassis-http";
 import { Config } from "./config.ts";
+import { routes } from "./routes/index.ts";
 
 const service = defineService({
   name: "{{ name }}",
   config: { schema: Config, file: new URL("../config/config.yaml", import.meta.url).pathname },
-  http: { routes: [] },
+  http: { routes: routeMeta(routes) },
 });
 
 // The service is ready once it listens; /livez and /readyz exist from the start.
 const { config, logger } = await service.start();
 const app = await http({
-  routes: [],
+  routes,
   logger,
   auth: { audience: "{{ name }}", ...config.settings.auth },
 });
