@@ -3,6 +3,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { createOutbound, serviceTokens } from "@outer-pale/chassis-core";
 import type { Outbound, OutboundSettingsType, ServiceTokens } from "@outer-pale/chassis-core";
+import { INTERNAL_TOKEN_HEADER } from "@outer-pale/chassis-http";
 
 export interface StubCall {
   readonly method: string;
@@ -82,6 +83,10 @@ export async function startGrantStubs(): Promise<GrantStubs> {
   });
   const permissions = await listen((call, respond) => {
     calls.push(call);
+    // As chassis-http on permissions: the internal token is read from x-chassis-internal-token only, so a Bearer header is a 401.
+    if (call.headers[INTERNAL_TOKEN_HEADER] !== TOKEN || call.headers.authorization !== undefined) {
+      return respond(401, { type: "about:blank", status: 401, code: "unauthorized", retryable: false });
+    }
     if (call.method === "POST" && call.path === "/v1/revokes") {
       if (stubs.revokeMode === "503") return respond(503, { type: "about:blank", status: 503, code: "unavailable", retryable: true });
       if (stubs.revokeMode === "403") return respond(403, { type: "about:blank", status: 403, code: "forbidden", retryable: false });

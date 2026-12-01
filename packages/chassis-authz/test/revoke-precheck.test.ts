@@ -122,7 +122,8 @@ describe("authz.revoke sends", () => {
     await revoke(req, { aggregate: examples, id: ID }, { relation: "can_read", user: `user:${SUB}` });
     const calls = revokeCalls();
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.headers.authorization).toBe("Bearer stub-service-token");
+    expect(calls[0]?.headers["x-chassis-internal-token"]).toBe("stub-service-token");
+    expect(calls[0]?.headers.authorization).toBeUndefined();
     expect(calls[0]?.body).toEqual({
       object: `sample_example:${ID}`,
       relation: "can_read",

@@ -142,7 +142,8 @@ describe("trx.grant", () => {
     expect(rows[0]).toMatchObject({ kind: "command", topic: "cmd.permissions", type: GRANT_COMMAND, aggregateid: id, ce_subject: id, payload: body, ce_authtype: "app_user", ce_authid: SUB });
     expect(stubs.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /v1/service-tokens", "POST /v1/grants"]);
     expect(String(stubs.calls[0]?.headers.authorization)).toMatch(/^Basic /);
-    expect(stubs.calls[1]?.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(stubs.calls[1]?.headers["x-chassis-internal-token"]).toBe(TOKEN);
+    expect(stubs.calls[1]?.headers.authorization).toBeUndefined();
     expect(stubs.calls[1]?.body).toEqual({ ...body, onBehalfOf: SUB });
     expect(await seenAtGrant).toHaveLength(1);
     expect(logger.lines).toHaveLength(0);

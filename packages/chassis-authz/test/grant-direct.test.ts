@@ -50,14 +50,15 @@ describe("directGrant", () => {
     await clients.outbound.close();
   });
 
-  it("grant-direct: gets a service token with Basic, then posts /v1/grants with Bearer and the body", async () => {
+  it("grant-direct: gets a service token with Basic, then posts /v1/grants with the token in x-chassis-internal-token and the body", async () => {
     const logger = memoryLogger();
     await directGrant({ ...clients, logger }, request(), BODY);
     expect(stubs.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /v1/service-tokens", "POST /v1/grants"]);
     const [token, grant] = stubs.calls;
     expect(token?.headers.authorization).toBe(`Basic ${Buffer.from("sample:s3cret").toString("base64")}`);
     expect(token?.body).toEqual({ audience: "permissions", tenant: TENANT });
-    expect(grant?.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(grant?.headers["x-chassis-internal-token"]).toBe(TOKEN);
+    expect(grant?.headers.authorization).toBeUndefined();
     // The person travels in the body (actor, and onBehalfOf for chassis-http on permissions), never in the token.
     expect(grant?.body).toEqual({ ...BODY, onBehalfOf: SUB });
     expect(logger.lines).toHaveLength(0);
