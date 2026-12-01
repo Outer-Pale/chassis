@@ -1,2 +1,5 @@
-/** Placeholder export so the package builds and publishes at 0.1.0; real exports arrive in later plans. */
-export const chassisAuthz = "@outer-pale/chassis-authz" as const;
+export { authz } from "./authz.js";
+export type { Authz, AuthzOptions } from "./authz.js";
+export type { Checks, ObjectRef } from "./check.js";
+export { AuthzSettings, OPENFGA_KEY_SECRET } from "./settings.js";
+export type { AuthzSettingsType } from "./settings.js";

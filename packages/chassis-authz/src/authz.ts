@@ -1,0 +1,53 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AuthzInput, Outbound } from "@outer-pale/chassis-core";
+import { createChecks } from "./check.js";
+import type { Checks } from "./check.js";
+import { compareModule, readModuleRelations } from "./model-module.js";
+import { openFgaHttp } from "./openfga-http.js";
+import type { AuthzSettingsType } from "./settings.js";
+
+export interface AuthzOptions {
+  /** The service name. */
+  readonly service: string;
+  /** An outbound client with an `openfga` target. */
+  readonly outbound: Outbound;
+  /** The loaded `authz` settings. */
+  readonly settings: AuthzSettingsType;
+  /** The OpenFGA preshared key, read from its secret file by the service. Never logged. */
+  readonly key: string;
+  /** Every relation this service checks, with its sensitivity. Must match the model module exactly. */
+  readonly relations: AuthzInput["relations"];
+  /** The model module's path relative to the service directory, as written to the declarations (for example `src/authz/model.fga`). */
+  readonly model: string;
+  /** The directory `model` is relative to. Defaults to the working directory. */
+  readonly serviceDir?: string;
+  /** The module's text, when the image does not carry the file. Takes the place of reading `model`. */
+  readonly modelSource?: string;
+}
+
+/** What `authz()` returns. `declaration` goes to `defineService({ authz })`. */
+export interface Authz extends Checks {
+  readonly declaration: AuthzInput;
+}
+
+/**
+ * Registers a service's permission checks. Fails at start-up, listing every problem, when the service's model module
+ * defines a relation that is not declared (with its sensitivity) or a declared relation is missing from the module (D-10).
+ * Checks go to OpenFGA through the outbound client's `openfga` target, so the breaker applies, and fail closed (D-12).
+ */
+export function authz(options: AuthzOptions): Authz {
+  const source = options.modelSource ?? readFileSync(join(options.serviceDir ?? process.cwd(), options.model), "utf8");
+  const problems = compareModule(
+    readModuleRelations(source),
+    options.relations.map((r) => ({ type: r.type, relation: r.relation })),
+  );
+  if (problems.length > 0) {
+    throw new Error(`${options.service}: authz() found ${problems.length} problem(s) with the model module:\n- ${problems.join("\n- ")}`);
+  }
+  const http = openFgaHttp({ outbound: options.outbound, storeId: options.settings.storeId, modelId: options.settings.modelId, key: options.key });
+  return {
+    ...createChecks(http, options.relations),
+    declaration: { calls: ["permissions"], model: options.model, relations: structuredClone(options.relations) },
+  };
+}

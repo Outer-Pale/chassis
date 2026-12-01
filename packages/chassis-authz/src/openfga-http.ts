@@ -1,0 +1,142 @@
+import Type from "typebox";
+import type { TSchema } from "typebox";
+import Value from "typebox/value";
+import { OutboundDeadline, OutboundUnavailable, UpstreamError } from "@outer-pale/chassis-core";
+import type { Outbound } from "@outer-pale/chassis-core";
+import { ProblemException, problem } from "@outer-pale/chassis-http";
+
+/** How fresh an answer must be. */
+export type Consistency = "MINIMIZE_LATENCY" | "HIGHER_CONSISTENCY";
+
+export interface TupleKey {
+  readonly user: string;
+  readonly relation: string;
+  readonly object: string;
+}
+
+/** OpenFGA's field limits (user 512, relation 50, object 256). */
+export const LIMITS = { user: 512, relation: 50, object: 256 } as const;
+
+const CheckAnswer = Type.Object({ allowed: Type.Boolean() });
+const BatchAnswer = Type.Object({
+  result: Type.Record(Type.String(), Type.Object({ allowed: Type.Boolean(), error: Type.Optional(Type.Never()) })),
+});
+const ListAnswer = Type.Object({ objects: Type.Array(Type.String()) });
+const WriteAnswer = Type.Object({});
+
+const cannot = (detail: string): ProblemException =>
+  new ProblemException(problem("authz-unavailable", 503, { detail, retryable: true }));
+
+/** Whether a tuple's fields fit OpenFGA's limits and carry no separator an id could smuggle in. */
+export function tupleFits(t: TupleKey): boolean {
+  return (
+    t.user.length <= LIMITS.user &&
+    t.relation.length <= LIMITS.relation &&
+    t.object.length <= LIMITS.object &&
+    !/\s/.test(t.object) &&
+    !/\s/.test(t.user) &&
+    (t.object.match(/[#@]/g) ?? []).length === 0
+  );
+}
+
+export interface OpenFgaHttpOptions {
+  readonly outbound: Outbound;
+  readonly storeId: string;
+  readonly modelId: string;
+  /** The preshared key, read by the service from its secret file. Sent as a Bearer token and never logged. */
+  readonly key: string;
+}
+
+export interface OpenFgaHttp {
+  check(tuple: TupleKey, consistency: Consistency, remainingMs: number): Promise<boolean>;
+  /** Answers by correlation id. */
+  batchCheck(checks: readonly { id: string; tuple: TupleKey }[], consistency: Consistency, remainingMs: number): Promise<Map<string, boolean>>;
+  listObjects(user: string, relation: string, type: string, consistency: Consistency, remainingMs: number): Promise<string[]>;
+  write(
+    change: { writes?: readonly TupleKey[]; deletes?: readonly TupleKey[] },
+    remainingMs: number,
+  ): Promise<void>;
+}
+
+/**
+ * OpenFGA's HTTP API through the outbound client's `openfga` target, so the breaker and bulkhead apply (D-09).
+ * Every answer is checked against a TypeBox schema. Anything that is not a valid answer (breaker open, network error,
+ * any non-200 status, a body that does not fit) throws a 503 Problem with `retryable: true`; a spent budget throws 504.
+ * Nothing here returns "allowed" except a valid `{ allowed: true }`.
+ */
+export function openFgaHttp(options: OpenFgaHttpOptions): OpenFgaHttp {
+  const base = `/stores/${encodeURIComponent(options.storeId)}`;
+
+  async function post<T>(path: string, body: unknown, schema: TSchema, remainingMs: number): Promise<T> {
+    let status: number;
+    let raw: Buffer;
+    try {
+      const res = await options.outbound.request("openfga", {
+        method: "POST",
+        path: `${base}/${path}`,
+        headers: { authorization: `Bearer ${options.key}`, "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ ...(body as object), authorization_model_id: options.modelId }),
+        remainingMs,
+      });
+      status = res.status;
+      raw = res.body;
+    } catch (error) {
+      if (error instanceof OutboundDeadline) {
+        throw new ProblemException(problem("deadline-exceeded", 504, { retryable: false }));
+      }
+      if (error instanceof OutboundUnavailable) throw cannot("the permission check could not be made (OpenFGA unavailable)");
+      if (error instanceof UpstreamError) throw cannot("the permission check could not be made (OpenFGA failed)");
+      throw error;
+    }
+    if (status !== 200) throw cannot(`the permission check could not be made (OpenFGA answered ${status})`);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw.toString("utf8"));
+    } catch {
+      throw cannot("the permission check could not be made (OpenFGA answer was not JSON)");
+    }
+    if (!Value.Check(schema, parsed)) throw cannot("the permission check could not be made (OpenFGA answer had an unexpected shape)");
+    return parsed as T;
+  }
+
+  const tupleKey = (t: TupleKey): TupleKey => ({ user: t.user, relation: t.relation, object: t.object });
+
+  return {
+    async check(tuple, consistency, remainingMs) {
+      const answer = await post<{ allowed: boolean }>("check", { tuple_key: tupleKey(tuple), consistency }, CheckAnswer, remainingMs);
+      return answer.allowed === true;
+    },
+    async batchCheck(checks, consistency, remainingMs) {
+      const answer = await post<{ result: Record<string, { allowed: boolean }> }>(
+        "batch-check",
+        { checks: checks.map((c) => ({ tuple_key: tupleKey(c.tuple), correlation_id: c.id })), consistency },
+        BatchAnswer,
+        remainingMs,
+      );
+      const out = new Map<string, boolean>();
+      for (const c of checks) {
+        const item = answer.result[c.id];
+        if (item === undefined) throw cannot("the permission check could not be made (OpenFGA answered fewer checks than sent)");
+        out.set(c.id, item.allowed === true);
+      }
+      return out;
+    },
+    async listObjects(user, relation, type, consistency, remainingMs) {
+      const answer = await post<{ objects: string[] }>("list-objects", { user, relation, type, consistency }, ListAnswer, remainingMs);
+      if (!answer.objects.every((o) => o.startsWith(`${type}:`))) {
+        throw cannot("the permission check could not be made (OpenFGA listed an object of another type)");
+      }
+      return answer.objects;
+    },
+    async write(change, remainingMs) {
+      const body: Record<string, unknown> = {};
+      if (change.writes !== undefined && change.writes.length > 0) {
+        body.writes = { tuple_keys: change.writes.map(tupleKey), on_duplicate: "ignore" };
+      }
+      if (change.deletes !== undefined && change.deletes.length > 0) {
+        body.deletes = { tuple_keys: change.deletes.map(tupleKey), on_missing: "ignore" };
+      }
+      await post("write", body, WriteAnswer, remainingMs);
+    },
+  };
+}

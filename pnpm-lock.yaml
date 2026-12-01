@@ -280,6 +280,22 @@ importers:
         version: 1.4.7
 
   packages/chassis-authz:
+    dependencies:
+      '@outer-pale/chassis-core':
+        specifier: workspace:*
+        version: link:../chassis-core
+      '@outer-pale/chassis-db':
+        specifier: workspace:*
+        version: link:../chassis-db
+      '@outer-pale/chassis-events':
+        specifier: workspace:*
+        version: link:../chassis-events
+      '@outer-pale/chassis-http':
+        specifier: workspace:*
+        version: link:../chassis-http
+      typebox:
+        specifier: 'catalog:'
+        version: 1.4.7
     devDependencies:
       '@arethetypeswrong/cli':
         specifier: 'catalog:'
@@ -287,15 +303,24 @@ importers:
       '@microsoft/api-extractor':
         specifier: 'catalog:'
         version: 7.60.2(@types/node@26.6.11)
+      '@outer-pale/chassis-testing':
+        specifier: workspace:*
+        version: link:../chassis-testing
       '@outer-pale/chassis-tsconfig':
         specifier: workspace:*
         version: link:../chassis-tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
       publint:
         specifier: 'catalog:'
         version: 0.3.25
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/chassis-core:
     dependencies:
