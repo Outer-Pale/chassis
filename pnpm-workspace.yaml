@@ -13,6 +13,9 @@ strictDepBuilds: true
 # protobufjs (via @opentelemetry/sdk-node): its postinstall only prints a version-scheme warning (reviewed 1 Dec 2026).
 allowBuilds:
   protobufjs: true
+  # ssh2 and cpu-features (via testcontainers): optional native speed-ups, not needed; skipped (reviewed 1 Dec 2026).
+  ssh2: false
+  cpu-features: false
 
 catalog:
   "@arethetypeswrong/cli": ^0.18.5

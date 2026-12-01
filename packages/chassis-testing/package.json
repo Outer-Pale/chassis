@@ -1,7 +1,7 @@
 {
   "name": "@outer-pale/chassis-testing",
   "version": "0.1.3",
-  "description": "Chassis testing: token minter and conformance suite.",
+  "description": "Chassis testing: token minter, conformance suite and a Postgres 18 test fixture.",
   "type": "module",
   "license": "UNLICENSED",
   "repository": {
@@ -30,8 +30,10 @@
     "@arethetypeswrong/cli": "catalog:",
     "@microsoft/api-extractor": "catalog:",
     "@outer-pale/chassis-tsconfig": "workspace:*",
+    "@testcontainers/postgresql": "12.2.1",
     "@types/node": "catalog:",
     "publint": "catalog:",
+    "testcontainers": "12.2.1",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
@@ -39,6 +41,12 @@
     "jose": "catalog:"
   },
   "peerDependencies": {
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "@testcontainers/postgresql": "12.2.1"
+  },
+  "peerDependenciesMeta": {
+    "@testcontainers/postgresql": {
+      "optional": true
+    }
   }
 }

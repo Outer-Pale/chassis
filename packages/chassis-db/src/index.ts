@@ -1,2 +1,5 @@
-/** Placeholder export so the package builds and publishes at 0.1.0; real exports arrive in later plans. */
-export const chassisDb = "@outer-pale/chassis-db" as const;
+export { createDb } from "./pool.js";
+export type { CreateDbOptions, Db } from "./pool.js";
+export { DB_PASSWORD_SECRET, DbSettings, dbName } from "./settings.js";
+export { NoTenantError } from "./tx.js";
+export type { Trx, TxContext, TxFn } from "./tx.js";

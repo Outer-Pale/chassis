@@ -107,6 +107,17 @@ export function startTestJwks(options?: {
 }): Promise<TestJwks>;
 
 // @public
+export function startTestPostgres(opts: StartTestPostgresOptions): Promise<TestPostgres>;
+
+// @public
+export interface StartTestPostgresOptions {
+    services: readonly string[];
+}
+
+// @public
+export const TEST_DB_PASSWORD = "test-password";
+
+// @public
 export const TEST_ISSUER = "http://edge-auth:8080";
 
 // @public
@@ -123,6 +134,30 @@ export interface TestJwks {
 
 // @public
 export type TestJwksAlg = "EdDSA" | "RS256";
+
+// @public
+export interface TestPostgres {
+    admin(sql: string, database?: string): Promise<string>;
+    // (undocumented)
+    readonly host: string;
+    readonly password: string;
+    // (undocumented)
+    readonly port: number;
+    // (undocumented)
+    readonly services: Readonly<Record<string, TestPostgresService>>;
+    // (undocumented)
+    stop(): Promise<void>;
+}
+
+// @public
+export interface TestPostgresService {
+    // (undocumented)
+    readonly app: string;
+    // (undocumented)
+    readonly database: string;
+    // (undocumented)
+    readonly owner: string;
+}
 
 // (No @packageDocumentation comment for this package)
 
