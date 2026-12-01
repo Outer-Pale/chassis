@@ -29,7 +29,9 @@ export interface SubscribeKafka {
 }
 
 export interface SubscribeOptions {
-  db: Db;
+  // D-25: any table type, so a service passes its typed Db<DB> with no cast.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  db: Db<any>;
   /** The subscriber name: the Kafka group id and the key of the inbox, delivery and parked rows (D-20). */
   subscriber: string;
   topics: string[];

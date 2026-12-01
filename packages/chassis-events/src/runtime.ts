@@ -38,7 +38,9 @@ export interface StartEventsOptions {
   /** The service name; the Kafka user is `svc-<service>` unless `settings.username` says otherwise. */
   service: string;
   /** Built with the `events(...)` extension. */
-  db: Db;
+  // D-25: any table type, so a service passes its typed Db<DB> with no cast.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  db: Db<any>;
   lifecycle: Lifecycle;
   settings?: EventsSettings;
   /** Every subscription to start. With none, `startEvents` connects to nothing (template v4 passes an empty list). */

@@ -7,7 +7,9 @@ import { deleteParked, headIn, samePosition } from "./retry.js";
 
 export interface DiscardOptions {
   /** A Db created with the service's `events(...)` extension: the audit record is written with `trx.audit`. */
-  readonly db: Db;
+  // D-25: any table type, so a service passes its typed Db<DB> with no cast.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly db: Db<any>;
   /** The service name; the audit record's actor is the service itself (`svc:<service>`). */
   readonly service: string;
   readonly subscriber: string;
@@ -32,7 +34,8 @@ type Auditing = Trx & { audit?(action: string, major: number, payload: unknown):
  * is parked for the key. The records behind it stay parked; redrive them next. A CLI only: no route calls this.
  */
 export async function discard(options: DiscardOptions): Promise<Discarded | undefined> {
-  const { db, subscriber, key } = options;
+  const { subscriber, key } = options;
+  const db: Db = options.db;
   for (;;) {
     const head = await readParkedHead(db, subscriber, key);
     if (head === undefined) return undefined;
