@@ -1,7 +1,7 @@
 export { createDb } from "./pool.js";
 export type { CreateDbOptions, Db } from "./pool.js";
 export { DB_PASSWORD_SECRET, DbSettings, dbName } from "./settings.js";
-export { NoTenantError } from "./tx.js";
+export { NoTenantError, SecondTransactionError } from "./tx.js";
 export type { Trx, TrxExtras, TxContext, TxFn } from "./tx.js";
 export { defineAggregate } from "./aggregate.js";
 export type { Aggregate, AggregateSpec } from "./aggregate.js";

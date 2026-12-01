@@ -42,7 +42,7 @@ export const CHASSIS_PROBLEM: unique symbol;
 export const CHASSIS_TX_HOOKS: unique symbol;
 
 // @public
-export function chassisErrorHandler(logger: ChassisLogger): (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => FastifyReply;
+export function chassisErrorHandler(logger: ChassisLogger): (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => FastifyReply | Promise<FastifyReply>;
 
 // @public
 export function checkRoutes(routes: readonly RouteDeclaration[], service?: string): string[];
@@ -101,8 +101,6 @@ export const IDEMPOTENCY_KEY_PATTERN: RegExp;
 // @public
 export interface IdempotencyRecord extends IdempotencyScope {
     // (undocumented)
-    request_hash: string;
-    // (undocumented)
     response_body: unknown;
     // (undocumented)
     response_headers: Readonly<Record<string, string>>;
@@ -126,9 +124,13 @@ export interface IdempotencyScope {
 // @public
 export interface IdempotencyStore {
     // (undocumented)
-    insert(trx: unknown, record: IdempotencyRecord): Promise<void>;
+    begin(trx: unknown, scope: IdempotencyScope, requestHash: string): Promise<void>;
+    // (undocumented)
+    complete(trx: unknown, record: IdempotencyRecord): Promise<void>;
     // (undocumented)
     read(scope: IdempotencyScope): Promise<StoredResponse | undefined>;
+    // (undocumented)
+    release(trx: unknown, scope: IdempotencyScope): Promise<void>;
 }
 
 // @public
