@@ -23,13 +23,24 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "check": "publint && attw --pack . --profile esm-only && api-extractor run"
+    "check": "publint && attw --pack . --profile esm-only && api-extractor run",
+    "test": "tsc -p tsconfig.json && vitest run"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
     "@microsoft/api-extractor": "catalog:",
+    "@outer-pale/chassis-testing": "workspace:*",
     "@outer-pale/chassis-tsconfig": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/pg": "8.23.1",
     "publint": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@outer-pale/chassis-core": "workspace:*",
+    "kysely": "0.29.9",
+    "pg": "8.23.1",
+    "typebox": "catalog:"
   }
 }

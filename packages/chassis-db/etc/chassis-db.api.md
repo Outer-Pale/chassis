@@ -4,8 +4,70 @@
 
 ```ts
 
+import pg from 'pg';
+import type { Static } from 'typebox';
+import type { Transaction } from 'kysely';
+import { Type } from 'typebox';
+
 // @public
-export const chassisDb: "@outer-pale/chassis-db";
+export function createDb<DB = unknown>(opts: CreateDbOptions): Db<DB>;
+
+// @public
+export interface CreateDbOptions {
+    onError?: (error: Error) => void;
+    password: string;
+    role?: "app" | "owner";
+    service: string;
+    // (undocumented)
+    settings: DbSettings;
+}
+
+// @public
+export interface Db<DB = unknown> {
+    destroy(): Promise<void>;
+    readonly pool: pg.Pool;
+    readonly tx: TxFn<DB>;
+}
+
+// @public
+export const DB_PASSWORD_SECRET = "db-password";
+
+// @public
+export function dbName(service: string): string;
+
+// @public
+export const DbSettings: Type.TObject<{
+    host: Type.TString;
+    port: Type.TInteger;
+    poolMax: Type.TInteger;
+    connectTimeoutMs: Type.TInteger;
+    idleInTransactionTimeoutMs: Type.TInteger;
+    defaultStatementTimeoutMs: Type.TInteger;
+}>;
+
+// @public (undocumented)
+export type DbSettings = Static<typeof DbSettings>;
+
+// @public
+export class NoTenantError extends Error {
+    constructor();
+}
+
+// @public
+export type Trx<DB = unknown> = Transaction<DB>;
+
+// @public
+export interface TxContext {
+    // (undocumented)
+    readonly [key: symbol]: unknown;
+    // (undocumented)
+    readonly caller?: {
+        readonly tenant?: string | undefined;
+    } | undefined;
+}
+
+// @public (undocumented)
+export type TxFn<DB = unknown> = <T>(ctx: TxContext, fn: (trx: Trx<DB>) => Promise<T>) => Promise<T>;
 
 // (No @packageDocumentation comment for this package)
 
