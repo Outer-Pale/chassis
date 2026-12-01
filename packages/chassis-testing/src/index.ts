@@ -24,3 +24,6 @@ export { TEST_DB_PASSWORD, startTestPostgres } from "./postgres.js";
 export type { StartTestPostgresOptions, TestPostgres, TestPostgresService } from "./postgres.js";
 export { ADDITIVE_RULES, ENFORCED_RULES, migrationGates } from "./migration-gates.js";
 export type { MigrationFinding, MigrationGate, MigrationGatesOptions, MigrationGatesResult } from "./migration-gates.js";
+export { compareRevisions } from "./schema-compat.js";
+export { schemaGates } from "./schema-gates.js";
+export type { SchemaFinding, SchemaGate, SchemaGatesOptions, SchemaGatesResult } from "./schema-gates.js";

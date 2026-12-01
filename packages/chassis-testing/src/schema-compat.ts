@@ -98,7 +98,7 @@ function compare(old: Schema, next: Schema, path: string, out: string[]): void {
  * Compare two revisions of one event type, structurally, within the keywords TypeBox emits
  * (ADR 0025: within a version only additions). Returns the reasons the new revision is not a
  * compatible addition, empty when it is. A schema outside the checked subset gives reasons that
- * start with {@link UNKNOWN_KEYWORD}: the checker never passes what it cannot fully compare.
+ * start with "unknown keyword": the checker never passes what it cannot fully compare.
  * A new required property counts as breaking (RESEARCH A6, the conservative reading).
  */
 export function compareRevisions(old: unknown, next: unknown): string[] {
