@@ -179,8 +179,10 @@ describe("authz.revoke against Postgres", () => {
   it("revoke: sent at n+1 before the change commits", async () => {
     const id = await rowAt(tenant, 3);
     let versionAtRevoke: Promise<string> | undefined;
+    // The stub answers only after this read returns, so it sees the row as it was while the revoke was in flight.
     stubs.onRevoke = () => {
       versionAtRevoke = versionOf(id);
+      return versionAtRevoke.then(() => undefined);
     };
     const app = await build();
     const idem = `unshare-${randomUUID()}`;
