@@ -1,0 +1,20 @@
+packages:
+  - packages/*
+
+# Dependency intake (chassis ADR 0019 19.1, spec REQ-2.5).
+minimumReleaseAge: 4320
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  - "@outer-pale/*"
+engineStrict: true
+strictDepBuilds: true
+# Packages allowed to run an install script. Empty until one is needed and reviewed.
+allowBuilds: {}
+
+catalog:
+  "@arethetypeswrong/cli": ^0.18.5
+  "@microsoft/api-extractor": ^7.60.2
+  eslint: ^10.16.0
+  publint: ^0.3.25
+  typescript: ^5.9.0
+  typescript-eslint: ^8.74.0
