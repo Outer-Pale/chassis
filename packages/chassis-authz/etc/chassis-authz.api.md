@@ -4,8 +4,65 @@
 
 ```ts
 
+import type { AuthzInput } from '@outer-pale/chassis-core';
+import type { Outbound } from '@outer-pale/chassis-core';
+import type { Static } from 'typebox';
+import Type from 'typebox';
+
 // @public
-export const chassisAuthz: "@outer-pale/chassis-authz";
+export interface Authz extends Checks {
+    // (undocumented)
+    readonly declaration: AuthzInput;
+}
+
+// @public
+export function authz(options: AuthzOptions): Authz;
+
+// @public (undocumented)
+export interface AuthzOptions {
+    readonly key: string;
+    readonly model: string;
+    readonly modelSource?: string;
+    readonly outbound: Outbound;
+    readonly relations: AuthzInput["relations"];
+    readonly service: string;
+    readonly serviceDir?: string;
+    readonly settings: AuthzSettingsType;
+}
+
+// @public
+export const AuthzSettings: Type.TObject<{
+    url: Type.TString;
+    storeId: Type.TString;
+    modelId: Type.TString;
+}>;
+
+// @public (undocumented)
+export type AuthzSettingsType = Static<typeof AuthzSettings>;
+
+// @public (undocumented)
+export interface Checks {
+    // (undocumented)
+    allowed(ctx: object, relation: string, objects: readonly ObjectRef[]): Promise<Map<string, boolean>>;
+    // (undocumented)
+    can(ctx: object, relation: string, object: ObjectRef): Promise<boolean>;
+    markWrite(ctx: object): void;
+    // (undocumented)
+    which(ctx: object, relation: string, type: string): Promise<string[]>;
+}
+
+// @public
+export interface ObjectRef {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly tenant: string;
+    // (undocumented)
+    readonly type: string;
+}
+
+// @public
+export const OPENFGA_KEY_SECRET = "openfga-key";
 
 // (No @packageDocumentation comment for this package)
 
