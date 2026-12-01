@@ -1,0 +1,299 @@
+{
+  "chassis_outbox": [
+    {
+      "name": "seq",
+      "type": "bigint",
+      "nullable": "NO",
+      "default": null,
+      "identity": "YES"
+    },
+    {
+      "name": "id",
+      "type": "uuid",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "kind",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "topic",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "aggregatetype",
+      "type": "text",
+      "nullable": "YES",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "aggregateid",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "type",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "payload",
+      "type": "jsonb",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_subject",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_time",
+      "type": "timestamp with time zone",
+      "nullable": "NO",
+      "default": "now()",
+      "identity": "NO"
+    },
+    {
+      "name": "ce_dataschema",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_tenantid",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_aggregateversion",
+      "type": "bigint",
+      "nullable": "YES",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_correlationid",
+      "type": "text",
+      "nullable": "YES",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_causationid",
+      "type": "text",
+      "nullable": "YES",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_traceparent",
+      "type": "text",
+      "nullable": "YES",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_authtype",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_authid",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_authclaims",
+      "type": "text",
+      "nullable": "YES",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "ce_specversion",
+      "type": "text",
+      "nullable": "NO",
+      "default": "'1.0'::text",
+      "identity": "NO"
+    }
+  ],
+  "chassis_heartbeat": [
+    {
+      "name": "id",
+      "type": "integer",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "at",
+      "type": "timestamp with time zone",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    }
+  ],
+  "chassis_inbox": [
+    {
+      "name": "subscriber",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "source",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "id",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "received_at",
+      "type": "timestamp with time zone",
+      "nullable": "NO",
+      "default": "now()",
+      "identity": "NO"
+    }
+  ],
+  "chassis_parked": [
+    {
+      "name": "subscriber",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "partition_key",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "topic",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "kafka_partition",
+      "type": "integer",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "kafka_offset",
+      "type": "bigint",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "headers",
+      "type": "jsonb",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "body",
+      "type": "jsonb",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "attempts",
+      "type": "integer",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "last_error",
+      "type": "text",
+      "nullable": "YES",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "parked_at",
+      "type": "timestamp with time zone",
+      "nullable": "NO",
+      "default": "now()",
+      "identity": "NO"
+    }
+  ],
+  "chassis_delivery": [
+    {
+      "name": "subscriber",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "topic",
+      "type": "text",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "kafka_partition",
+      "type": "integer",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "kafka_offset",
+      "type": "bigint",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    },
+    {
+      "name": "deliveries",
+      "type": "integer",
+      "nullable": "NO",
+      "default": null,
+      "identity": "NO"
+    }
+  ]
+}

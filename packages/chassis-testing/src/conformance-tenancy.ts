@@ -15,7 +15,16 @@ export interface ConformanceConnection {
 export const GLOBAL_MARKER = "-- chassis:global";
 
 /** The tables every chassis database has, and so the least the committed global list holds. */
-export const CHASSIS_GLOBAL_TABLES: readonly string[] = ["chassis_idempotency", "chassis_migrations", "pgmigrations"];
+export const CHASSIS_GLOBAL_TABLES: readonly string[] = [
+  "chassis_idempotency",
+  "chassis_outbox",
+  "chassis_heartbeat",
+  "chassis_inbox",
+  "chassis_parked",
+  "chassis_delivery",
+  "chassis_migrations",
+  "pgmigrations",
+];
 /** The tables node-pg-migrate creates in its own shape (design checkpoint 4.3); they are global by name. */
 const TRACKING_TABLES: readonly string[] = ["chassis_migrations", "pgmigrations"];
 
