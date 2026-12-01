@@ -7,6 +7,20 @@
       "maxItems": 0,
       "type": "array"
     },
+    "database": {
+      "additionalProperties": false,
+      "properties": {
+        "poolMax": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "poolMax"
+      ],
+      "type": "object"
+    },
     "http": {
       "additionalProperties": false,
       "properties": {

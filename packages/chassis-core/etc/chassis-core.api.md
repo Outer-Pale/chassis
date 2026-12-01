@@ -72,6 +72,9 @@ export const DeclarationsV1: Type.TObject<{
     uses: Type.TArray<Type.TString>;
     secrets: Type.TArray<Type.TString>;
     calls: Type.TArray<Type.TUnknown>;
+    database: Type.TOptional<Type.TObject<{
+        poolMax: Type.TInteger;
+    }>>;
 }>;
 
 // @public
@@ -85,6 +88,9 @@ export interface DefineServiceOptions<S extends TObject> {
     // (undocumented)
     config: Omit<LoadConfigOptions<S>, "env"> & {
         env?: LoadConfigOptions<S>["env"];
+    };
+    database?: {
+        poolMax: number;
     };
     // (undocumented)
     http: {
