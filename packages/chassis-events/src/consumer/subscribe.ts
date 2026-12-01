@@ -1,11 +1,15 @@
 import { Consumer, MessagesStreamModes } from "@platformatic/kafka";
+import type { PlatformIndex } from "@outer-pale/chassis-core";
 import type { Db } from "@outer-pale/chassis-db";
 import { kafkaOptions } from "../kafka.js";
-import { StoppedError, handleRecord } from "./loop.js";
-import type { Handler, LoopLogger, RawRecord } from "./loop.js";
+import { parseTopic } from "./checks.js";
+import { StoppedError, handleRecord, handlerKey } from "./loop.js";
+import type { HandlerRegistration, LoopLogger, LoopStep, RawRecord, ResolvedHandler } from "./loop.js";
+import { loadSchemas } from "./schemas.js";
+import type { InstalledSchema } from "./schemas.js";
 import type { RecordPosition } from "./delivery.js";
 
-export type { ConsumedMessage, Handler } from "./loop.js";
+export type { ConsumedMessage, Handler, HandlerRegistration } from "./loop.js";
 
 /** How to reach Kafka. Without `username` the connection is PLAINTEXT (tests); with it, SCRAM-SHA-512 (D-08). */
 export interface SubscribeKafka {
@@ -20,8 +24,13 @@ export interface SubscribeOptions {
   /** The subscriber name: the Kafka group id and the key of the inbox, delivery and parked rows (D-20). */
   subscriber: string;
   topics: string[];
-  /** Handlers by `ce_type`. */
-  handlers: Record<string, Handler>;
+  /**
+   * Handlers, chosen by (topic, type). Each names the directory of the sender's contract schemas
+   * (`<dir>/<ce_type>/<rev>.json`); a record is checked against the highest revision of its type before it is handled.
+   */
+  handlers: HandlerRegistration[];
+  /** The platform index: required when `topics` has a `cmd.` topic, for its declared senders. */
+  platformIndex?: PlatformIndex;
   kafka: SubscribeKafka;
   logger?: LoopLogger;
   /** How long a failing record waits before it is tried again. Default 1000 ms. */
@@ -41,6 +50,34 @@ export interface Subscription {
 export interface SubscribeTestHooks {
   onAfterDbCommit?: (position: RecordPosition) => void | Promise<void>;
   sleep?: (ms: number) => Promise<boolean>;
+  onStep?: (step: LoopStep) => void;
+}
+
+/** Checks the options and compiles the handlers' schemas. Throws on anything that could never work. */
+function resolveHandlers(options: SubscribeOptions): Map<string, ResolvedHandler> {
+  for (const topic of options.topics) {
+    const form = parseTopic(topic);
+    if (form === undefined) throw new Error(`topic "${topic}" is not ev.<service>.<aggregate>, audit.<service> or cmd.<target>`);
+    if (form.kind === "command" && options.platformIndex === undefined) {
+      throw new Error(`subscribing to ${topic} needs the platform index (platformIndex) for its declared senders`);
+    }
+  }
+  const schemasByDir = new Map<string, Map<string, InstalledSchema>>();
+  const resolved = new Map<string, ResolvedHandler>();
+  for (const h of options.handlers) {
+    if (!options.topics.includes(h.topic)) throw new Error(`handler for ${h.type} names topic ${h.topic}, which is not subscribed`);
+    const key = handlerKey(h.topic, h.type);
+    if (resolved.has(key)) throw new Error(`two handlers for ${h.type} on ${h.topic}`);
+    let installed = schemasByDir.get(h.schemas);
+    if (installed === undefined) {
+      installed = loadSchemas(h.schemas);
+      schemasByDir.set(h.schemas, installed);
+    }
+    const schema = installed.get(h.type);
+    if (schema === undefined) throw new Error(`no schema revision for ${h.type} under ${h.schemas}`);
+    resolved.set(key, { handle: h.handle, problems: schema.problems });
+  }
+  return resolved;
 }
 
 const noopLogger: LoopLogger = { warn: () => undefined, error: () => undefined };
@@ -57,6 +94,7 @@ export function subscribe(options: SubscribeOptions): Subscription {
 /** {@link subscribe} with the test hooks. Not exported from the package index. */
 export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHooks): Subscription {
   const logger = options.logger ?? noopLogger;
+  const handlers = resolveHandlers(options);
   const clientId = options.kafka.clientId ?? options.subscriber;
   const connection =
     options.kafka.username === undefined
@@ -90,7 +128,9 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
           {
             db: options.db,
             subscriber: options.subscriber,
-            handlers: options.handlers,
+            handlers,
+            ...(options.platformIndex === undefined ? {} : { platformIndex: options.platformIndex }),
+            ...(hooks.onStep === undefined ? {} : { onStep: hooks.onStep }),
             logger,
             sleep,
             retryDelayMs: options.retryDelayMs ?? 1000,
