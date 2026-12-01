@@ -5,9 +5,13 @@
 ```ts
 
 import type { AuthzInput } from '@outer-pale/chassis-core';
+import type { ChangeResult } from '@outer-pale/chassis-db';
+import type { CommandTarget } from '@outer-pale/chassis-events';
 import type { Db } from '@outer-pale/chassis-db';
 import type { Outbound } from '@outer-pale/chassis-core';
+import type { ServiceTokens } from '@outer-pale/chassis-core';
 import type { Static } from 'typebox';
+import type { TxExtension } from '@outer-pale/chassis-db';
 import Type from 'typebox';
 
 // @public
@@ -15,6 +19,7 @@ export interface Authz extends Checks {
     // (undocumented)
     readonly declaration: AuthzInput;
     readonly eventsOptions: AuthzEventsOptions;
+    readonly extension: TxExtension;
     useDb(db: Db<any>): void;
 }
 
@@ -25,11 +30,15 @@ export function authz(options: AuthzOptions): Authz;
 export interface AuthzEventsOptions {
     // (undocumented)
     readonly audits: readonly RefusalAuditType[];
+    readonly commandTargets: {
+        readonly permissions: CommandTarget;
+    };
 }
 
 // @public (undocumented)
 export interface AuthzOptions {
     readonly key: string;
+    readonly logger?: GrantLogger;
     readonly model: string;
     readonly modelSource?: string;
     readonly outbound: Outbound;
@@ -41,6 +50,7 @@ export interface AuthzOptions {
     readonly service: string;
     readonly serviceDir?: string;
     readonly settings: AuthzSettingsType;
+    readonly tokens?: ServiceTokens;
 }
 
 // @public
@@ -66,6 +76,45 @@ export interface Checks {
 }
 
 // @public
+export const GRANT_COMMAND = "permissions.grant.v1";
+
+// @public
+export const GRANT_DIRECT_FAILED = "chassis.authz.grant_direct_failed";
+
+// @public
+export const GRANT_WAIT_MS = 2000;
+
+// @public
+export interface GrantBody {
+    readonly actor: {
+        readonly type: string;
+        readonly id: string;
+    };
+    readonly object: string;
+    // (undocumented)
+    readonly relation: string;
+    readonly user: string;
+    readonly version: number;
+}
+
+// @public
+export interface GrantLogger {
+    // (undocumented)
+    warn(fields: Record<string, unknown>, message: string): void;
+}
+
+// @public (undocumented)
+export interface GrantOptions {
+    readonly relation: string;
+    readonly user?: string;
+}
+
+// @public
+export interface GrantTrxExtras {
+    grant(result: ChangeResult, options: GrantOptions): Promise<void>;
+}
+
+// @public
 export interface ObjectRef {
     // (undocumented)
     readonly id: string;
@@ -76,7 +125,13 @@ export interface ObjectRef {
 }
 
 // @public
+export function objectType(service: string, aggregate: string): string;
+
+// @public
 export const OPENFGA_KEY_SECRET = "openfga-key";
+
+// @public
+export const PERMISSIONS_SCHEMAS_DIR: string;
 
 // @public
 export const REFUSAL_ACTION = "refusal";

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "POST /v1/grants body",
+  "description": "The body chassis-authz sends to permissions' POST /v1/grants after commit, with a service-context token (D-13, D-16). The same fields as permissions.grant.v1; `onBehalfOf` (the person, a UUID) is read and removed by chassis-http before the body is validated on a route that declares acceptsOnBehalfOf (05-07), so a route validating with this schema never sees it.",
+  "type": "object",
+  "required": ["object", "relation", "user", "version"],
+  "properties": {
+    "object": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 256,
+      "pattern": "^[^:#@\\s]+:[^#@\\s]+$"
+    },
+    "relation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "pattern": "^[^:#@\\s]+$"
+    },
+    "user": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 512,
+      "pattern": "^[^:#\\s]+:[^#\\s]+$"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 512 }
+      }
+    },
+    "onBehalfOf": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

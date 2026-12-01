@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "permissions.grant.v1",
+  "description": "Grant `relation` on `object` to `user`, at the version the granting service's aggregate held (D-13, D-17). Written by chassis-authz `trx.grant` on cmd.permissions. `actor` is the person or service the grant is made for; permissions uses it only for its own envelope (RESEARCH OQ-9). Open at the top level for additive revisions (ADR 0025); the sender builds the payload from these fields only.",
+  "type": "object",
+  "required": ["object", "relation", "user", "version"],
+  "properties": {
+    "object": {
+      "description": "<type>:<id>, the granting service's aggregate.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 256,
+      "pattern": "^[^:#@\\s]+:[^#@\\s]+$"
+    },
+    "relation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50,
+      "pattern": "^[^:#@\\s]+$"
+    },
+    "user": {
+      "description": "<type>:<id>, for example user:<person id>.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 512,
+      "pattern": "^[^:#\\s]+:[^#\\s]+$"
+    },
+    "version": {
+      "description": "The aggregate's version when trx.grant ran: 1 on create.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 512 }
+      }
+    }
+  }
+}
