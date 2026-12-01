@@ -8,6 +8,7 @@ import type { ChangeResult } from '@outer-pale/chassis-db';
 import type { Db } from '@outer-pale/chassis-db';
 import type { DeleteResult } from '@outer-pale/chassis-db';
 import type { EventsInput } from '@outer-pale/chassis-core';
+import type { PlatformIndex } from '@outer-pale/chassis-core';
 import { Static } from 'typebox';
 import type { Trx } from '@outer-pale/chassis-db';
 import type { TSchema } from 'typebox';
@@ -136,6 +137,19 @@ export const EnvelopeSchema: Type.TObject<{
 }>;
 
 // @public
+export const EVENT_CODES: Readonly<{
+    readonly invalidEnvelope: "chassis.events.invalid_envelope";
+    readonly senderMismatch: "chassis.events.sender_mismatch";
+    readonly typeMismatch: "chassis.events.type_mismatch";
+    readonly undeclaredCommandSender: "chassis.events.undeclared_command_sender";
+    readonly commandTargetMismatch: "chassis.events.command_target_mismatch";
+    readonly unknownTypeSkipped: "chassis.events.unknown_type_skipped";
+}>;
+
+// @public (undocumented)
+export type EventCode = (typeof EVENT_CODES)[keyof typeof EVENT_CODES];
+
+// @public
 export interface EventDefinition {
     // (undocumented)
     readonly aggregate: string;
@@ -200,6 +214,18 @@ export function eventType(service: string, aggregate: string, verb: string, majo
 
 // @public
 export type Handler = (trx: Trx, message: ConsumedMessage) => Promise<void>;
+
+// @public
+export interface HandlerRegistration {
+    // (undocumented)
+    readonly handle: Handler;
+    // (undocumented)
+    readonly schemas: string;
+    // (undocumented)
+    readonly topic: string;
+    // (undocumented)
+    readonly type: string;
+}
 
 // @public (undocumented)
 export type HeaderRecord = Record<string, string>;
@@ -305,13 +331,14 @@ export interface SubscribeKafka {
 export interface SubscribeOptions {
     // (undocumented)
     db: Db;
-    handlers: Record<string, Handler>;
+    handlers: HandlerRegistration[];
     // (undocumented)
     kafka: SubscribeKafka;
     // Warning: (ae-forgotten-export) The symbol "LoopLogger" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
     logger?: LoopLogger;
+    platformIndex?: PlatformIndex;
     retryDelayMs?: number;
     subscriber: string;
     // (undocumented)

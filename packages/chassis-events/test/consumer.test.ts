@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "kysely";
@@ -27,6 +27,7 @@ const TYPE = "sample.example.created.v1";
 let pg: TestPostgres;
 let kafka: TestKafka;
 let emptyService: string;
+let schemasDir: string;
 let db: Db;
 const subs: Subscription[] = [];
 let n = 0;
@@ -60,16 +61,20 @@ async function committed(group: string, topic: string): Promise<number> {
   return total;
 }
 
-/** A fresh topic, subscriber and tenant, so tests share nothing but the servers. */
-async function fresh(): Promise<{ topic: string; subscriber: string; tenant: string }> {
+/** A fresh topic (its own aggregate), subscriber and tenant, so tests share nothing but the servers. */
+async function fresh(): Promise<{ topic: string; subscriber: string; tenant: string; type: string }> {
   n += 1;
   const topic = `ev.sample.t${n}`;
+  const type = `sample.t${n}.created.v1`;
+  mkdirSync(join(schemasDir, type));
+  writeFileSync(join(schemasDir, type, "1.json"), JSON.stringify({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", required: ["name"], properties: { name: { type: "string" } } }));
   await kafka.createTopic(topic, 1);
-  return { topic, subscriber: `sample.t${n}`, tenant: randomUUID() };
+  return { topic, subscriber: `sample.t${n}`, tenant: randomUUID(), type };
 }
 
 function start(subscriber: string, topic: string, handlers: Record<string, Handler>, hooks: SubscribeTestHooks = {}): Promise<Subscription> {
-  const sub = subscribeWith({ db, subscriber, topics: [topic], handlers, kafka: { brokers: [kafka.bootstrap] }, retryDelayMs: 50 }, hooks);
+  const registrations = Object.entries(handlers).map(([type, handle]) => ({ topic, type, handle, schemas: schemasDir }));
+  const sub = subscribeWith({ db, subscriber, topics: [topic], handlers: registrations, kafka: { brokers: [kafka.bootstrap] }, retryDelayMs: 50 }, hooks);
   subs.push(sub);
   return sub.start().then(() => sub);
 }
@@ -79,6 +84,7 @@ const asEvents = (trx: unknown): EventsTrx => trx as EventsTrx;
 beforeAll(async () => {
   [pg, kafka] = await Promise.all([startTestPostgres({ services: ["sample"] }), startTestKafka()]);
   emptyService = mkdtempSync(join(tmpdir(), "consumer-"));
+  schemasDir = mkdtempSync(join(tmpdir(), "consumer-schemas-"));
   mkdirSync(join(emptyService, "migrations"));
   const settings = { host: pg.host, port: pg.port, poolMax: 4, connectTimeoutMs: 5000, idleInTransactionTimeoutMs: 20000, defaultStatementTimeoutMs: 10000 };
   await migrate({ service: "sample", settings, password: pg.password, serviceDir: emptyService });
@@ -96,14 +102,15 @@ afterAll(async () => {
   await db?.destroy();
   await Promise.all([pg?.stop(), kafka?.stop()]);
   if (emptyService) rmSync(emptyService, { recursive: true, force: true });
+  if (schemasDir) rmSync(schemasDir, { recursive: true, force: true });
 }, 120_000);
 
 describe("consumer", () => {
   it("consumer: handles one record", async () => {
-    const { topic, subscriber, tenant } = await fresh();
+    const { topic, subscriber, tenant, type } = await fresh();
     const seen: string[] = [];
-    await start(subscriber, topic, { [TYPE]: async (_trx, m) => void seen.push(m.envelope.id) });
-    const envelope = makeEnvelope({ type: TYPE, tenantid: tenant });
+    await start(subscriber, topic, { [type]: async (_trx, m) => void seen.push(m.envelope.id) });
+    const envelope = makeEnvelope({ type, tenantid: tenant });
     await produce(kafka.bootstrap, topic, [{ envelope }]);
     await waitFor("the offset commit", async () => (await committed(subscriber, topic)) === 1);
     expect(seen).toEqual([envelope.id]);
@@ -112,10 +119,10 @@ describe("consumer", () => {
   }, 180_000);
 
   it("duplicate-no-second-effect", async () => {
-    const { topic, subscriber, tenant } = await fresh();
+    const { topic, subscriber, tenant, type } = await fresh();
     let runs = 0;
-    await start(subscriber, topic, { [TYPE]: async () => void (runs += 1) });
-    const envelope = makeEnvelope({ type: TYPE, tenantid: tenant });
+    await start(subscriber, topic, { [type]: async () => void (runs += 1) });
+    const envelope = makeEnvelope({ type, tenantid: tenant });
     await produce(kafka.bootstrap, topic, [{ envelope }, { envelope }]);
     await waitFor("both offsets", async () => (await committed(subscriber, topic)) === 2);
     expect(runs).toBe(1);
@@ -124,15 +131,15 @@ describe("consumer", () => {
   }, 180_000);
 
   it("crash between database commit and offset commit", async () => {
-    const { topic, subscriber, tenant } = await fresh();
+    const { topic, subscriber, tenant, type } = await fresh();
     let runs = 0;
-    const handlers = { [TYPE]: async () => void (runs += 1) };
+    const handlers = { [type]: async () => void (runs += 1) };
     const first = await start(subscriber, topic, handlers, {
       onAfterDbCommit: () => {
         throw new Error("crash after the database commit");
       },
     });
-    await produce(kafka.bootstrap, topic, [{ envelope: makeEnvelope({ type: TYPE, tenantid: tenant }) }]);
+    await produce(kafka.bootstrap, topic, [{ envelope: makeEnvelope({ type, tenantid: tenant }) }]);
     await first.closed;
     expect(await count("chassis_inbox", `subscriber = '${subscriber}'`)).toBe(1);
     expect(await committed(subscriber, topic)).toBe(0);
@@ -143,13 +150,13 @@ describe("consumer", () => {
   }, 180_000);
 
   it("handler-publish-atomic-with-inbox", async () => {
-    const { topic, subscriber, tenant } = await fresh();
+    const { topic, subscriber, tenant, type } = await fresh();
     let attempts = 0;
     const sub = await start(
       subscriber,
       topic,
       {
-        [TYPE]: async (trx) => {
+        [type]: async (trx) => {
           attempts += 1;
           const r = await asEvents(trx).create(examples, { name: "from-handler" });
           await asEvents(trx).publish(r, TYPE, { name: "from-handler" });
@@ -157,7 +164,7 @@ describe("consumer", () => {
         },
       },
     );
-    await produce(kafka.bootstrap, topic, [{ envelope: makeEnvelope({ type: TYPE, tenantid: tenant }) }]);
+    await produce(kafka.bootstrap, topic, [{ envelope: makeEnvelope({ type, tenantid: tenant }) }]);
     await waitFor("two attempts", () => attempts >= 2);
     expect(await count("chassis_inbox", `subscriber = '${subscriber}'`)).toBe(0);
     expect(await count("chassis_outbox", `ce_tenantid = '${tenant}'`)).toBe(0);
@@ -166,14 +173,14 @@ describe("consumer", () => {
   }, 180_000);
 
   it("handler publish commits with the inbox row", async () => {
-    const { topic, subscriber, tenant } = await fresh();
+    const { topic, subscriber, tenant, type } = await fresh();
     await start(subscriber, topic, {
-      [TYPE]: async (trx) => {
+      [type]: async (trx) => {
         const r = await asEvents(trx).create(examples, { name: "from-handler" });
         await asEvents(trx).publish(r, TYPE, { name: "from-handler" });
       },
     });
-    const envelope = makeEnvelope({ type: TYPE, tenantid: tenant });
+    const envelope = makeEnvelope({ type, tenantid: tenant });
     await produce(kafka.bootstrap, topic, [{ envelope }]);
     await waitFor("the offset commit", async () => (await committed(subscriber, topic)) === 1);
     expect(await count("chassis_inbox", `subscriber = '${subscriber}'`)).toBe(1);
@@ -183,9 +190,9 @@ describe("consumer", () => {
   }, 180_000);
 
   it("failing record holds the loop", async () => {
-    const { topic, subscriber, tenant } = await fresh();
-    const first = makeEnvelope({ type: TYPE, tenantid: tenant });
-    const second = makeEnvelope({ type: TYPE, tenantid: tenant });
+    const { topic, subscriber, tenant, type } = await fresh();
+    const first = makeEnvelope({ type, tenantid: tenant });
+    const second = makeEnvelope({ type, tenantid: tenant });
     const handled: string[] = [];
     const attempts: Record<string, number> = {};
     const offsetsWhileFailing: number[] = [];
@@ -194,7 +201,7 @@ describe("consumer", () => {
       subscriber,
       topic,
       {
-        [TYPE]: async (trx, m) => {
+        [type]: async (trx, m) => {
           attempts[m.envelope.id] = (attempts[m.envelope.id] ?? 0) + 1;
           if (m.envelope.id === first.id && failures < 2) {
             failures += 1;
@@ -226,15 +233,15 @@ describe("consumer", () => {
   }, 180_000);
 
   it("message context", async () => {
-    const { topic, subscriber, tenant } = await fresh();
+    const { topic, subscriber, tenant, type } = await fresh();
     const seen: { setting: string; tenantid: string }[] = [];
     await start(subscriber, topic, {
-      [TYPE]: async (trx, m) => {
+      [type]: async (trx, m) => {
         const r = await sql<{ t: string }>`select current_setting('chassis.tenant_id') as t`.execute(trx);
         seen.push({ setting: r.rows[0]?.t ?? "", tenantid: m.envelope.tenantid });
       },
     });
-    await produce(kafka.bootstrap, topic, [{ envelope: makeEnvelope({ type: TYPE, tenantid: tenant }) }]);
+    await produce(kafka.bootstrap, topic, [{ envelope: makeEnvelope({ type, tenantid: tenant }) }]);
     await waitFor("the offset commit", async () => (await committed(subscriber, topic)) === 1);
     expect(seen).toEqual([{ setting: tenant, tenantid: tenant }]);
   }, 180_000);
