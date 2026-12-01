@@ -40,4 +40,63 @@ describe("schemaGates", () => {
   it("edited-revision-fails", () => {
     expect(gates("fail-edited")).toEqual([{ gate: "edited-revision", file: "sample.example.created.v1/1.json" }]);
   });
+
+  it("additive-rev-passes: an added optional property", () => {
+    expect(schemaGates({ dir: tempRepo("pass-additive"), baseRef: "HEAD" })).toEqual({ ok: true, findings: [] });
+  });
+
+  const breaking = (name: string): string[] => {
+    const r = gates(name);
+    expect(r.map((f) => f.gate)).toEqual(r.map(() => "breaking-revision"));
+    return schemaGates({ dir: tempRepo(name), baseRef: "HEAD" }).findings.map((f) => f.message);
+  };
+
+  it("breaking-rev-fails: a removed property", () => {
+    expect(breaking("fail-removed-prop")).toEqual(["2 vs 1: #/properties/name: property removed or renamed"]);
+  });
+
+  it("retyped-fails", () => {
+    expect(breaking("fail-retyped")).toEqual(['2 vs 1: #/properties/name: type changed from "string" to "integer"']);
+  });
+
+  it("new-required-fails", () => {
+    expect(breaking("fail-new-required")).toEqual(["2 vs 1: #: name is newly required"]);
+  });
+
+  it("narrowed-enum-fails", () => {
+    expect(breaking("fail-narrowed-enum")).toEqual(['2 vs 1: #/properties/status: enum narrowed, no longer allows ["closed"]']);
+  });
+
+  it("checked-against-every-earlier: rev 3 is compared with revs 1 and 2", () => {
+    expect(breaking("fail-rev3").sort()).toEqual([
+      "3 vs 1: #/properties/name: property removed or renamed",
+      "3 vs 2: #/properties/name: property removed or renamed",
+    ]);
+  });
+
+  it("unknown-keyword: fails closed", () => {
+    expect(gates("fail-unknown-keyword")).toEqual([{ gate: "unknown-keyword", file: "sample.example.created.v1/1.json" }]);
+  });
+
+  it("rev-sequence: a gap fails", () => {
+    expect(gates("fail-rev-gap")).toEqual([{ gate: "rev-sequence", file: "sample.example.created.v1" }]);
+  });
+
+  it("file-name: a file outside <ce_type>/<rev>.json fails", () => {
+    expect(gates("fail-file-name").map((f) => f.gate)).toEqual(["file-name"]);
+  });
+
+  it("base-ref: an unknown ref inside git fails, a missing one too", () => {
+    const dir = tempRepo("pass");
+    expect(schemaGates({ dir, baseRef: "no-such-ref" }).findings.map((f) => f.gate)).toEqual(["base-ref"]);
+    expect(schemaGates({ dir }).findings.map((f) => f.gate)).toEqual(["base-ref"]);
+    expect(schemaGates({ dir, baseRef: "--upload-pack=x" }).findings.map((f) => f.gate)).toEqual(["base-ref"]);
+  });
+
+  it("base-ref: outside git the edited-revision gate is skipped", () => {
+    const root = mkdtempSync(join(tmpdir(), "sg-"));
+    temps.push(root);
+    cpSync(join(FIXTURES, "fail-edited", "head"), root, { recursive: true });
+    expect(schemaGates({ dir: root })).toEqual({ ok: true, findings: [] });
+  });
 });

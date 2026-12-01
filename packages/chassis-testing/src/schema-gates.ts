@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { compareRevisions, UNKNOWN_KEYWORD } from "./schema-compat.js";
 
 /** Which gate a finding belongs to. */
 export type SchemaGate =
@@ -76,6 +77,7 @@ export function schemaGates(options: SchemaGatesOptions): SchemaGatesResult {
   }
 
   const inGit = git(dir, ["rev-parse", "--is-inside-work-tree"]).ok;
+  const published = new Set<string>();
   if (inGit) {
     const ref = options.baseRef;
     const base =
@@ -90,9 +92,38 @@ export function schemaGates(options: SchemaGatesOptions): SchemaGatesResult {
         if (type === undefined || file === undefined || !REV_FILE.test(file) || name.split("/").length !== 2) continue;
         const released = git(dir, ["show", `${sha}:./${name}`]);
         if (!released.ok) continue;
+        published.add(name);
         const now = current.get(type)?.get(Number(file.slice(0, -5)));
         if (now === undefined) add(name, "edited-revision", "a published revision was removed");
         else if (!released.out.equals(now)) add(name, "edited-revision", "a published revision was edited; add a new revision instead");
+      }
+    }
+  }
+
+  for (const [type, revs] of current) {
+    const numbers = [...revs.keys()].sort((a, b) => a - b);
+    if (numbers.some((n, i) => n !== i + 1)) {
+      add(type, "rev-sequence", `revisions are numbered 1..n with no gap, found ${numbers.join(", ")}`);
+    }
+    const parsed = new Map<number, unknown>();
+    for (const n of numbers) {
+      try {
+        parsed.set(n, JSON.parse((revs.get(n) as Buffer).toString("utf8")));
+      } catch {
+        add(`${type}/${String(n)}.json`, "file-name", "not valid JSON");
+      }
+    }
+    // Revisions not yet in the base are new: each is checked against every earlier revision.
+    for (const n of numbers) {
+      if (published.has(`${type}/${String(n)}.json`) || !parsed.has(n)) continue;
+      const file = `${type}/${String(n)}.json`;
+      const own = compareRevisions(parsed.get(n), parsed.get(n));
+      for (const reason of own) add(file, "unknown-keyword", reason);
+      if (own.length > 0) continue;
+      for (const m of numbers.filter((x) => x < n && parsed.has(x))) {
+        for (const reason of compareRevisions(parsed.get(m), parsed.get(n))) {
+          add(file, reason.startsWith(UNKNOWN_KEYWORD) ? "unknown-keyword" : "breaking-revision", `${String(n)} vs ${String(m)}: ${reason}`);
+        }
       }
     }
   }
