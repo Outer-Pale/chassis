@@ -210,6 +210,9 @@ catalogs:
     fastify:
       specifier: ^5.12.8
       version: 5.12.8
+    jose:
+      specifier: ^6.2.16
+      version: 6.2.18
     pino:
       specifier: ^10.4.0
       version: 10.4.0
@@ -367,9 +370,43 @@ importers:
       fastify:
         specifier: 'catalog:'
         version: 5.12.8
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.18
       typebox:
         specifier: 'catalog:'
         version: 1.4.7
+    devDependencies:
+      '@arethetypeswrong/cli':
+        specifier: 'catalog:'
+        version: 0.18.5
+      '@microsoft/api-extractor':
+        specifier: 'catalog:'
+        version: 7.60.2(@types/node@26.6.11)
+      '@outer-pale/chassis-testing':
+        specifier: workspace:*
+        version: link:../chassis-testing
+      '@outer-pale/chassis-tsconfig':
+        specifier: workspace:*
+        version: link:../chassis-tsconfig
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      publint:
+        specifier: 'catalog:'
+        version: 0.3.25
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
+
+  packages/chassis-testing:
+    dependencies:
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.18
     devDependencies:
       '@arethetypeswrong/cli':
         specifier: 'catalog:'
@@ -392,24 +429,6 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11)(yaml@2.9.1))
-
-  packages/chassis-testing:
-    devDependencies:
-      '@arethetypeswrong/cli':
-        specifier: 'catalog:'
-        version: 0.18.5
-      '@microsoft/api-extractor':
-        specifier: 'catalog:'
-        version: 7.60.2(@types/node@26.6.11)
-      '@outer-pale/chassis-tsconfig':
-        specifier: workspace:*
-        version: link:../chassis-tsconfig
-      publint:
-        specifier: 'catalog:'
-        version: 0.3.25
-      typescript:
-        specifier: 'catalog:'
-        version: 5.9.3
 
   packages/chassis-tsconfig: {}
 
@@ -1491,6 +1510,9 @@ packages:
 
   jju@1.4.0:
     resolution: {integrity: sha512-8wb9Yw966OSxApiCt0K3yNJL8pnNeIv+OEq2YMidz4FKP6nonSRoOXc80iXY4JaN2FC11B9qsNmDsm+ZOfMROA==}
+
+  jose@6.2.18:
+    resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
 
   json-schema-ref-resolver@3.0.1:
     resolution: {integrity: sha512-w+HwgljXpVwZ3IidoUR1qPZxSOQ+NRQWuVe6a5pe8XbHsNZE4UAwVPUvzZagn7yBKbJtt6UJnRFYbNTRPZI45Q==}
@@ -3264,6 +3286,8 @@ snapshots:
   isexe@2.0.0: {}
 
   jju@1.4.0: {}
+
+  jose@6.2.18: {}
 
   json-schema-ref-resolver@3.0.1:
     dependencies:

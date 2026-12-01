@@ -47,6 +47,9 @@ export function checkRoutes(routes: readonly RouteDeclaration[]): string[] {
   const errors: string[] = [];
   for (const r of routes) {
     const id = `${r.method} ${r.path}`;
+    if ((r as { public?: unknown }).public !== undefined && (r as { public?: unknown }).public !== false) {
+      errors.push(`${id}: public routes are refused; every route needs an internal token`);
+    }
     const s = (r.schema ?? {}) as Partial<RouteSchemas>;
     const codes = Object.entries(s.response ?? {});
     if (codes.length === 0) errors.push(`${id}: no response schema`);

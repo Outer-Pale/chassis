@@ -13,3 +13,11 @@ export type { RouteDeclaration, RouteSchemas } from "./routes.js";
 export { PROBLEM_TYPE_BASE, Problem, ProblemException, problem } from "./problem.js";
 export type { ProblemInit } from "./problem.js";
 export { chassisErrorHandler, installErrorHandler } from "./error-handler.js";
+export {
+  AuthSettings,
+  DEFAULT_AUTH_ISSUER,
+  DEFAULT_AUTH_JWKS_URL,
+  InternalTokenClaims,
+} from "./auth/claims.js";
+export { INTERNAL_TOKEN_HEADER, createInternalTokenVerifier, internalTokenHook } from "./auth/verify.js";
+export type { Caller, VerifierOptions } from "./auth/verify.js";
