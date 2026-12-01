@@ -75,6 +75,7 @@ jobs:
           ./services/probe/package.json
           ./services/probe/src/authz.ts
           ./services/probe/src/authz/model.fga
+          ./services/probe/src/authz/model.test.fga.yaml
           ./services/probe/src/config.ts
           ./services/probe/src/db-types.ts
           ./services/probe/src/db.ts
@@ -86,11 +87,14 @@ jobs:
           ./services/probe/src/subscriptions.ts
           ./services/probe/test/authz-rig.ts
           ./services/probe/test/authz.test.ts
+          ./services/probe/test/authz/base.fga
+          ./services/probe/test/authz/fga.mod
           ./services/probe/test/conformance.test.ts
           ./services/probe/test/events.test.ts
           ./services/probe/test/example.test.ts
           ./services/probe/test/migrations.test.ts
           ./services/probe/test/schemas.test.ts
+          ./services/probe/test/share.test.ts
           ./services/probe/tsconfig.json
           LIST
           diff "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
@@ -113,6 +117,29 @@ jobs:
           if grep -rn 'forEvents' services/probe/src; then echo "::error::the forEvents cast is back"; exit 1; fi
           # The last FROM, the base the service runs on, is pinned by digest.
           grep -E '^FROM ' services/probe/Dockerfile | tail -n 1 | grep -Eq '@sha256:[0-9a-f]{64}$'
+
+      - name: The model test passes with the pinned fga CLI, cross-tenant denial included
+        env:
+          # D-29, RESEARCH Pitfall 11: the CLI is a pinned release, checked against its sha256, and runs from a clean directory.
+          FGA_VERSION: 0.9.0
+          FGA_SHA256: c09b7e843d7015200b91d6a072c2667d04baa8b1792720700ab7c3f99e23a1e9
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/fga-bin"
+          mkdir -p "$bin"
+          curl -fsSL -o "$RUNNER_TEMP/fga.tar.gz" "https://github.com/openfga/cli/releases/download/v${FGA_VERSION}/fga_${FGA_VERSION}_linux_amd64.tar.gz"
+          echo "$FGA_SHA256  $RUNNER_TEMP/fga.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/fga.tar.gz" -C "$bin" fga
+          svc="$WS/services/probe"
+          # test/authz/base.fga stands in for the platform's fga/base.fga. The CLI refuses `..` in an fga.mod and in a test
+          # file's model_file, so the test, the stand-in fga.mod and base, and the module are copied into one fresh directory.
+          work=$(mktemp -d)
+          cp "$svc/src/authz/model.test.fga.yaml" "$svc/test/authz/fga.mod" "$svc/test/authz/base.fga" "$work/"
+          cp "$svc/src/authz/model.fga" "$work/probe.fga"
+          grep -q 'object: tenant:b' "$work/model.test.fga.yaml"
+          cd "$work"
+          "$bin/fga" model test --tests "$work/model.test.fga.yaml"
+          echo "FGA-MODEL-TEST-OK probe"
 
       - name: Make the scratch directory a pnpm workspace and install from the registry
         run: |
@@ -153,7 +180,11 @@ jobs:
                       'events: undeclared type refused at write' 'events: envelope from the caller' \
                       'events: change without event fails commit' \
                       'authz: owner reads at once and another person gets 403' \
-                      'authz: declarations export lists calls and the permissions target'; do
+                      'authz: declarations export lists calls and the permissions target' \
+                      'share-viewer-reads' 'share-needs-can-share' 'unshare-forged-if-match-412' 'unshare-missing-if-match-428' \
+                      'unshare-revoke-fails-request' 'unshare-retry-identical' 'unshare-then-read-denied' \
+                      'authz: relations declare sensitivity' 'authz: one refusal audit per minute' \
+                      'authz: cross-tenant check makes no OpenFGA call' 'authz: person route refuses a service'; do
             grep -F "$name" "$RUNNER_TEMP/test.log" | grep -qF '✓' || { echo "::error::check not passing: $name"; exit 1; }
           done
 
