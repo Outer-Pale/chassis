@@ -23,7 +23,7 @@ declare module "fastify" {
     caller: Caller;
     /** `x-chassis-correlation-id`, read only after the token verified. */
     correlationId: string | undefined;
-    /** `x-chassis-budget-ms`, read only after the token verified: a positive integer or undefined. */
+    /** `x-chassis-budget-ms`, read only after the token verified: a non-negative integer (0 is spent) or undefined. */
     budgetMs: number | undefined;
   }
 }
@@ -71,6 +71,7 @@ export function createInternalTokenVerifier(options: VerifierOptions): (token: s
   };
 }
 
+const BUDGET = /^\d{1,9}$/;
 const CORRELATION = /^[A-Za-z0-9._-]{1,128}$/;
 
 /**
@@ -93,7 +94,7 @@ export function internalTokenHook(
     });
     const correlation = request.headers["x-chassis-correlation-id"];
     request.correlationId = typeof correlation === "string" && CORRELATION.test(correlation) ? correlation : undefined;
-    const budget = Number(request.headers["x-chassis-budget-ms"]);
-    request.budgetMs = Number.isInteger(budget) && budget > 0 ? budget : undefined;
+    const budget = request.headers["x-chassis-budget-ms"];
+    request.budgetMs = typeof budget === "string" && BUDGET.test(budget) ? Number(budget) : undefined;
   };
 }

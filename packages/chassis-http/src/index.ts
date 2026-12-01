@@ -21,3 +21,5 @@ export {
 } from "./auth/claims.js";
 export { INTERNAL_TOKEN_HEADER, createInternalTokenVerifier, internalTokenHook } from "./auth/verify.js";
 export type { Caller, VerifierOptions } from "./auth/verify.js";
+export { deadlineSpent, installDeadline, requestSignal } from "./deadline.js";
+export { decodePageToken, encodePageToken } from "./pagination.js";

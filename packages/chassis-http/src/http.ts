@@ -8,6 +8,7 @@ import { Compile } from "typebox/compile";
 import type { TSchema } from "typebox";
 import { installErrorHandler } from "./error-handler.js";
 import { createInternalTokenVerifier, internalTokenHook, type VerifierOptions } from "./auth/verify.js";
+import { installDeadline } from "./deadline.js";
 import { problem } from "./problem.js";
 import { HEALTH_PATHS, registerHealth } from "./health.js";
 import { DEFAULT_TIMEOUT_MS, RouteError, checkRoutes, fastifyPath, type RouteDeclaration } from "./routes.js";
@@ -143,6 +144,8 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
     if (HEALTH_PATHS.includes(path) || request.is404) return;
     await verifyToken(request, reply);
   });
+
+  installDeadline(app);
 
   installErrorHandler(app, options.logger);
   registerHealth(app, state);
