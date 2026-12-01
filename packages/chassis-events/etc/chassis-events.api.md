@@ -10,6 +10,7 @@ import type { Db } from '@outer-pale/chassis-db';
 import type { DeleteResult } from '@outer-pale/chassis-db';
 import type { EventsInput } from '@outer-pale/chassis-core';
 import type { PlatformIndex } from '@outer-pale/chassis-core';
+import type { SessionClient } from '@outer-pale/chassis-db';
 import { Static } from 'typebox';
 import type { Trx } from '@outer-pale/chassis-db';
 import type { TSchema } from 'typebox';
@@ -48,6 +49,15 @@ export function commandTopic(target: string): string;
 
 // @public
 export function commandType(target: string, command: string, majorVersion: number): string;
+
+// @public
+export interface CommitAudit {
+    // (undocumented)
+    readonly action: string;
+    readonly major?: number;
+    // (undocumented)
+    readonly payload: unknown;
+}
 
 // @public
 export interface ConsumedMessage {
@@ -315,6 +325,36 @@ export class NotAResultOfThisTransactionError extends Error {
     constructor();
 }
 
+// @public
+export type OutsideCommit = (connection?: SessionClient, options?: {
+    readonly audit?: CommitAudit;
+}) => Promise<void>;
+
+// @public
+export type OutsideHandler = (input: OutsideInput) => Promise<void>;
+
+// @public
+export interface OutsideHandlerRegistration {
+    // (undocumented)
+    readonly handle: OutsideHandler;
+    // (undocumented)
+    readonly mode: "outsideTransaction";
+    readonly schemas: string;
+    // (undocumented)
+    readonly topic: string;
+    // (undocumented)
+    readonly type: string;
+}
+
+// @public
+export interface OutsideInput {
+    // (undocumented)
+    readonly commit: OutsideCommit;
+    readonly connection: SessionClient;
+    // (undocumented)
+    readonly message: ConsumedMessage;
+}
+
 // @public (undocumented)
 export type ParsedType = {
     kind: "event";
@@ -371,7 +411,7 @@ export interface RedriveFailure {
 export interface RedriveOptions {
     // (undocumented)
     readonly db: Db;
-    readonly handlers: readonly HandlerRegistration[];
+    readonly handlers: readonly (HandlerRegistration | OutsideHandlerRegistration)[];
     readonly key: string;
     readonly subscriber: string;
 }
@@ -388,7 +428,7 @@ export interface RedriveWiring {
     // (undocumented)
     readonly db: Db;
     // (undocumented)
-    readonly handlers: readonly HandlerRegistration[];
+    readonly handlers: readonly (HandlerRegistration | OutsideHandlerRegistration)[];
 }
 
 // @public
@@ -427,7 +467,7 @@ export interface SubscribeKafka {
 export interface SubscribeOptions {
     // (undocumented)
     db: Db;
-    handlers: HandlerRegistration[];
+    handlers: (HandlerRegistration | OutsideHandlerRegistration)[];
     // (undocumented)
     kafka: SubscribeKafka;
     // Warning: (ae-forgotten-export) The symbol "LoopLogger" needs to be exported by the entry point index.d.ts
