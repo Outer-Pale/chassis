@@ -107,6 +107,12 @@ export function loadConfig<S extends TObject>(opts: LoadConfigOptions<S>): Loade
   const filled = Value.Default(opts.schema, raw);
   for (const e of Value.Errors(opts.schema, filled)) {
     const at = e.instancePath === "" ? "/" : e.instancePath;
+    const missing = (e.params as { requiredProperties?: string[] }).requiredProperties;
+    if (e.keyword === "required" && missing !== undefined) {
+      // One error per missing setting, so the count is the number of faults.
+      for (const name of missing) errors.push(`${at === "/" ? "" : at}/${name}: is required`);
+      continue;
+    }
     const key = at.split("/").filter(Boolean).join(".");
     const src = sources[key];
     const from = src?.kind === "override" ? ` (override from ${src.variable})` : "";
