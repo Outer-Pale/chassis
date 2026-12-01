@@ -1,6 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it as vitestIt } from "vitest";
 import { startTestJwks, type TestJwks } from "./jwks.js";
 import { mintInternalToken } from "./minter.js";
+import { startTestPostgres, type TestPostgres } from "./postgres.js";
+import {
+  checkAnotherTenantRowIs404,
+  checkAppRoleNotOwner,
+  checkForgetfulQuery,
+  checkIfMatch,
+  checkReadSendsEtag,
+  checkRouteIdempotency,
+  checkTenantFirstAndRls,
+  seedTenantRows,
+  type ConformanceConnection,
+  type DeclaredRoute,
+  type RouteCheckContext,
+  type SeededRows,
+} from "./conformance-tenancy.js";
 
 /** The part of a Fastify instance the suite uses. */
 export interface InjectableService {
@@ -21,8 +36,14 @@ export interface ConformanceService {
   /**
    * Builds the service's Fastify instance (from `http()`) so that it verifies tokens against
    * `jwks.url`, with the issuer and audience it uses in production. The suite closes it.
+   * When `options.database` is set, `db` holds the `<db>_app` connection of a fresh, migrated Postgres 18 database.
    */
-  build(jwks: TestJwks): Promise<InjectableService>;
+  build(jwks: TestJwks, db?: ConformanceConnection): Promise<InjectableService>;
+  /**
+   * The routes the service declares (the array it passes to `http()`). When set, the check
+   * `routes: create and change declare idempotency` runs over them.
+   */
+  routes?: readonly DeclaredRoute[];
 }
 
 /** A route that exists in the service and answers a valid token with a non-error status. */
@@ -35,8 +56,41 @@ export interface ConformanceRoute {
   auth?: "internal" | "none-internal";
 }
 
+/**
+ * The database the tenancy checks run against. The caller passes chassis-db's `migrate` and its shipped migrations
+ * directory, so chassis-testing depends on no other chassis package.
+ */
+export interface ConformanceDatabase {
+  /** The service's `migrations` directory (the one holding its `.sql` files). */
+  migrationsDir: string;
+  /** chassis-db's own shipped `migrations` directory. */
+  chassisMigrationsDir: string;
+  /** Applies both tracks to the test database as `<db>_owner`; the suite names the database and calls this once. */
+  migrate(owner: ConformanceConnection): Promise<unknown>;
+  /** The service's global tables beyond `chassis_idempotency`, `chassis_migrations` and `pgmigrations`: the committed list. */
+  globalTables?: readonly string[];
+}
+
+/** The aggregate the ETag and cross-tenant checks run against. Needs `database`. */
+export interface ConformanceAggregate {
+  /** The table of the aggregate. The suite seeds one row each for two tenants, as the superuser. */
+  table: string;
+  /** Other not-null columns the seeded rows need, by column name. */
+  columns?: Record<string, unknown>;
+  /** The read route; `{id}` in `url` stands for a row id. It answers 200 with an `ETag` for the tenant's own row. */
+  read: ConformanceRoute;
+  /** The change route; `{id}` in `url` stands for a row id, `payload` is a valid body. */
+  change: ConformanceRoute;
+  /** The create route, named for the service's own tests; the suite does not call it. */
+  create?: ConformanceRoute;
+}
+
 export interface ConformanceOptions {
   routes: readonly ConformanceRoute[];
+  /** Adds the checks `tenancy: tenant first and RLS on` and `tenancy: app role not owner`. */
+  database?: ConformanceDatabase;
+  /** With `database`, adds `tenancy: forgetful query sees one tenant`, `tenancy: another tenant's row is 404`, `etag: read sends ETag` and `etag: If-Match 428 and 412`. */
+  aggregate?: ConformanceAggregate;
 }
 
 /** Every Problem `type` starts with this (D-09). Written out here on purpose: a changed base fails the suite. */
@@ -60,6 +114,9 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
   const it: typeof vitestIt = routes.length > 0 ? vitestIt : (((name: string) => vitestIt.skip(`${name} (skipped: ${NONE_INTERNAL_SKIP_REASON})`)) as unknown as typeof vitestIt);
   let jwks: TestJwks | undefined;
   let app: InjectableService | undefined;
+  let postgres: TestPostgres | undefined;
+  let conns: { app: ConformanceConnection; owner: ConformanceConnection; superuser: ConformanceConnection } | undefined;
+  let seeded: SeededRows | undefined;
 
   const call = (route: ConformanceRoute, headers: Record<string, string>) =>
     theApp().inject({
@@ -83,12 +140,22 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
       expect(options.routes.length, "conformance needs at least one route").toBeGreaterThan(0);
       if (routes.length === 0) return;
       jwks = await startTestJwks();
-      app = await service.build(jwks);
-    });
+      if (options.database !== undefined) {
+        postgres = await startTestPostgres({ services: [service.name] });
+        const entry = postgres.services[service.name];
+        if (entry === undefined) throw new Error("conformance: no test database for the service");
+        const conn = (database: string, user: string): ConformanceConnection => ({ host: postgres?.host ?? "", port: postgres?.port ?? 0, database, user, password: postgres?.password ?? "" });
+        conns = { app: conn(entry.database, entry.app), owner: conn(entry.database, entry.owner), superuser: conn(entry.database, "postgres") };
+        await options.database.migrate(conns.owner);
+        if (options.aggregate !== undefined) seeded = await seedTenantRows(conns.superuser, options.aggregate.table, options.aggregate.columns);
+      }
+      app = await service.build(jwks, conns?.app);
+    }, 180_000);
     afterAll(async () => {
       await app?.close();
       await jwks?.close();
-    });
+      await postgres?.stop();
+    }, 60_000);
 
     if (skipped.length > 0 && routes.length > 0) {
       vitestIt.skip(`identity: ${skipped.length} none-internal route(s) not checked (skipped: ${NONE_INTERNAL_SKIP_REASON})`, () => undefined);
@@ -153,5 +220,60 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
         expect(JSON.parse(res.body)).toMatchObject({ code: "deadline-exceeded", status: 504 });
       }
     });
+
+    const database = options.database;
+    const aggregate = options.aggregate;
+    const theConns = () => {
+      if (conns === undefined) throw new Error("conformance: the database was not built");
+      return conns;
+    };
+    const theSeeded = (): SeededRows => {
+      if (seeded === undefined) throw new Error("conformance: no rows were seeded");
+      return seeded;
+    };
+    const routeContext = (): RouteCheckContext => ({
+      call: (method, url, headers, payload) => theApp().inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) }),
+      tokenFor: (tenant) => mintInternalToken({ aud: audience, tenant }, { jwks: theJwks() }),
+    });
+
+    if (database !== undefined) {
+      vitestIt("tenancy: tenant first and RLS on", async () => {
+        const failures = await checkTenantFirstAndRls(theConns().owner, {
+          migrationsDir: database.migrationsDir,
+          chassisMigrationsDir: database.chassisMigrationsDir,
+          ...(database.globalTables === undefined ? {} : { globalTables: database.globalTables }),
+        });
+        expect(failures).toEqual([]);
+      });
+
+      vitestIt("tenancy: app role not owner", async () => {
+        expect(await checkAppRoleNotOwner(theConns().owner, theConns().app.user)).toEqual([]);
+      });
+    }
+
+    if (database !== undefined && aggregate !== undefined) {
+      vitestIt("tenancy: forgetful query sees one tenant", async () => {
+        expect(await checkForgetfulQuery(theConns().app, aggregate.table, theSeeded())).toEqual([]);
+      });
+
+      vitestIt("tenancy: another tenant's row is 404", async () => {
+        expect(await checkAnotherTenantRowIs404(routeContext(), aggregate.read, theSeeded())).toEqual([]);
+      });
+
+      vitestIt("etag: read sends ETag", async () => {
+        expect(await checkReadSendsEtag(routeContext(), aggregate.read, theSeeded())).toEqual([]);
+      });
+
+      vitestIt("etag: If-Match 428 and 412", async () => {
+        expect(await checkIfMatch(routeContext(), aggregate.change, theSeeded())).toEqual([]);
+      });
+    }
+
+    if (service.routes !== undefined) {
+      const declared = service.routes;
+      vitestIt("routes: create and change declare idempotency", () => {
+        expect(checkRouteIdempotency(declared)).toEqual([]);
+      });
+    }
   });
 }

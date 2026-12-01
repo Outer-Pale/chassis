@@ -453,6 +453,9 @@ importers:
       jose:
         specifier: 'catalog:'
         version: 6.2.18
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       squawk-cli:
         specifier: 2.73.0
         version: 2.73.0
@@ -472,6 +475,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
       publint:
         specifier: 'catalog:'
         version: 0.3.25
