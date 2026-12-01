@@ -51,13 +51,12 @@ jobs:
           "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint contracts/contract-fixture/openapi.yaml --ruleset "$ruleset" --fail-severity error
       - name: Each gate is red on its broken fixture, for the expected reason
         run: |
-          # the helper functions are called through "$@" in expect_red
-          # shellcheck disable=SC2329
           set -uo pipefail
           root=$PWD
           oasdiff="$(go env GOPATH)/bin/oasdiff"
           ruleset="$root/packages/chassis-http/contract/spectral.yaml"
           good=fixtures/contract/svc/contracts/contract-fixture/openapi.yaml
+          # shellcheck disable=SC2329
           lint() { "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint "$1" --ruleset "$ruleset" --fail-severity error; }
           fail=0
           expect_red() { # name, expected text in the output, command...
@@ -73,6 +72,7 @@ jobs:
           }
           # 1. An uncommitted change: the routes changed and the committed contract was not regenerated.
           sed -i 's/^  name: Type.String(),$/  title: Type.String(),/' fixtures/contract/svc/src/routes.ts
+          # shellcheck disable=SC2329
           drift_gate() {
             (cd fixtures/contract/svc && pnpm exec chassis openapi export >/dev/null) || return 2
             local changed
