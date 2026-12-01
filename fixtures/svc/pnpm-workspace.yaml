@@ -1,0 +1,12 @@
+# A workspace root of its own, so the chassis workspace's install and CI never read the registry for the fixture.
+# Dependency intake mirrors the chassis root (spec REQ-2.5); the chassis packages are published today, so the age rule skips them.
+minimumReleaseAge: 4320
+minimumReleaseAgeExclude:
+  - "@outer-pale/*"
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  - "@outer-pale/*"
+engineStrict: true
+strictDepBuilds: true
+allowBuilds:
+  protobufjs: true

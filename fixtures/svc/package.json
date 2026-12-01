@@ -1,0 +1,17 @@
+{
+  "name": "chassis-fixture-svc",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "check": "node --check src/main.ts",
+    "test": "node src/main.ts | grep -x ok"
+  },
+  "dependencies": {
+    "@outer-pale/chassis-core": "0.1.0"
+  }
+}
