@@ -32,3 +32,5 @@ export {
 } from "./events.js";
 export { MESSAGE_CONTEXT, NoActorError, envelopeFromContext, type ContextColumns, type MessageContext } from "./context.js";
 export { DISCARD_ACTION, DiscardAuditSchema } from "./audit-types.js";
+export { subscribe } from "./consumer/subscribe.js";
+export type { ConsumedMessage, Handler, SubscribeKafka, SubscribeOptions, Subscription } from "./consumer/subscribe.js";
