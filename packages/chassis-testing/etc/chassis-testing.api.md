@@ -22,10 +22,77 @@ export interface AccessTokenOptions {
 export const ADDITIVE_RULES: readonly string[];
 
 // @public
+export const CHASSIS_GLOBAL_TABLES: readonly string[];
+
+// @public
+export function checkAnotherTenantRowIs404(ctx: RouteCheckContext, read: {
+    method: string;
+    url: string;
+}, seeded: SeededRows): Promise<string[]>;
+
+// @public
+export function checkAppRoleNotOwner(admin: ConformanceConnection, appRole: string): Promise<string[]>;
+
+// @public
+export function checkForgetfulQuery(app: ConformanceConnection, table: string, seeded: SeededRows): Promise<string[]>;
+
+// @public
+export function checkIfMatch(ctx: RouteCheckContext, change: {
+    method: string;
+    url: string;
+    payload?: unknown;
+}, seeded: SeededRows): Promise<string[]>;
+
+// @public
+export function checkReadSendsEtag(ctx: RouteCheckContext, read: {
+    method: string;
+    url: string;
+}, seeded: SeededRows): Promise<string[]>;
+
+// @public
+export function checkRouteIdempotency(routes: readonly DeclaredRoute[]): string[];
+
+// @public
+export function checkTenantFirstAndRls(admin: ConformanceConnection, options: TenantFirstOptions): Promise<string[]>;
+
+// @public
 export function conformance(service: ConformanceService, options: ConformanceOptions): void;
+
+// @public
+export interface ConformanceAggregate {
+    change: ConformanceRoute;
+    columns?: Record<string, unknown>;
+    create?: ConformanceRoute;
+    read: ConformanceRoute;
+    table: string;
+}
+
+// @public
+export interface ConformanceConnection {
+    // (undocumented)
+    database: string;
+    // (undocumented)
+    host: string;
+    // (undocumented)
+    password: string;
+    // (undocumented)
+    port: number;
+    // (undocumented)
+    user: string;
+}
+
+// @public
+export interface ConformanceDatabase {
+    chassisMigrationsDir: string;
+    globalTables?: readonly string[];
+    migrate(owner: ConformanceConnection): Promise<unknown>;
+    migrationsDir: string;
+}
 
 // @public (undocumented)
 export interface ConformanceOptions {
+    aggregate?: ConformanceAggregate;
+    database?: ConformanceDatabase;
     // (undocumented)
     routes: readonly ConformanceRoute[];
 }
@@ -43,12 +110,26 @@ export interface ConformanceRoute {
 // @public
 export interface ConformanceService {
     audience?: string;
-    build(jwks: TestJwks): Promise<InjectableService>;
+    build(jwks: TestJwks, db?: ConformanceConnection): Promise<InjectableService>;
     name: string;
+    routes?: readonly DeclaredRoute[];
+}
+
+// @public
+export interface DeclaredRoute {
+    // (undocumented)
+    idempotent?: unknown;
+    // (undocumented)
+    method: string;
+    // (undocumented)
+    path: string;
 }
 
 // @public
 export const ENFORCED_RULES: readonly string[];
+
+// @public
+export const GLOBAL_MARKER = "-- chassis:global";
 
 // @public
 export interface InjectableService {
@@ -66,6 +147,9 @@ export interface InjectableService {
         body: string;
     }>;
 }
+
+// @public
+export function markedGlobalTables(dir: string): string[];
 
 // @public
 export interface MigrationFinding {
@@ -139,6 +223,28 @@ export interface MintOptions {
 export const NONE_INTERNAL_SKIP_REASON = "none-internal routes have no token to refuse (REQ-5.12)";
 
 // @public
+export interface RouteCheckContext {
+    // (undocumented)
+    call(method: string, url: string, headers: Record<string, string>, payload?: unknown): Promise<{
+        statusCode: number;
+        headers: Record<string, unknown>;
+        body: string;
+    }>;
+    tokenFor(tenant: string): Promise<string>;
+}
+
+// @public
+export interface SeededRows {
+    // (undocumented)
+    a: string;
+    // (undocumented)
+    b: string;
+}
+
+// @public
+export function seedTenantRows(superuser: ConformanceConnection, table: string, columns?: Record<string, unknown>): Promise<SeededRows>;
+
+// @public
 export function startTestJwks(options?: {
     alg?: TestJwksAlg;
 }): Promise<TestJwks>;
@@ -149,6 +255,19 @@ export function startTestPostgres(opts: StartTestPostgresOptions): Promise<TestP
 // @public
 export interface StartTestPostgresOptions {
     services: readonly string[];
+}
+
+// @public
+export const TENANT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+// @public (undocumented)
+export const TENANT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+// @public
+export interface TenantFirstOptions {
+    chassisMigrationsDir: string;
+    globalTables?: readonly string[];
+    migrationsDir: string;
 }
 
 // @public

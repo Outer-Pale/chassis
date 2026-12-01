@@ -1,5 +1,21 @@
 export { conformance, NONE_INTERNAL_SKIP_REASON } from "./conformance.js";
-export type { ConformanceOptions, ConformanceRoute, ConformanceService, InjectableService } from "./conformance.js";
+export type { ConformanceAggregate, ConformanceDatabase, ConformanceOptions, ConformanceRoute, ConformanceService, InjectableService } from "./conformance.js";
+export {
+  CHASSIS_GLOBAL_TABLES,
+  GLOBAL_MARKER,
+  TENANT_A,
+  TENANT_B,
+  checkAnotherTenantRowIs404,
+  checkAppRoleNotOwner,
+  checkForgetfulQuery,
+  checkIfMatch,
+  checkReadSendsEtag,
+  checkRouteIdempotency,
+  checkTenantFirstAndRls,
+  markedGlobalTables,
+  seedTenantRows,
+} from "./conformance-tenancy.js";
+export type { ConformanceConnection, DeclaredRoute, RouteCheckContext, SeededRows, TenantFirstOptions } from "./conformance-tenancy.js";
 export { startTestJwks } from "./jwks.js";
 export type { TestJwks, TestJwksAlg } from "./jwks.js";
 export { TEST_ISSUER, mintAccessToken, mintInternalToken } from "./minter.js";
