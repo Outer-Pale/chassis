@@ -37,6 +37,12 @@ export function checkRoutes(routes: readonly RouteDeclaration[]): string[];
 export function createInternalTokenVerifier(options: VerifierOptions): (token: string) => Promise<InternalTokenClaims>;
 
 // @public
+export function deadlineSpent(request: FastifyRequest): boolean;
+
+// @public
+export function decodePageToken(token: string, key: string): string;
+
+// @public
 export const DEFAULT_AUTH_ISSUER = "http://edge-auth:8080";
 
 // @public
@@ -44,6 +50,9 @@ export const DEFAULT_AUTH_JWKS_URL = "http://edge-auth:8080/.well-known/jwks.jso
 
 // @public
 export const DEFAULT_TIMEOUT_MS = 15000;
+
+// @public
+export function encodePageToken(cursor: string, key: string): string;
 
 // @public
 export const fastifyPath: (path: string) => string;
@@ -64,6 +73,9 @@ export interface HttpOptions {
     routes: readonly RouteDeclaration[];
     trustProxy?: string | readonly string[];
 }
+
+// @public
+export function installDeadline(app: FastifyInstance): void;
 
 // @public
 export function installErrorHandler(app: FastifyInstance, logger: ChassisLogger): void;
@@ -146,6 +158,9 @@ export interface ProblemInit {
 
 // @public
 export function registerHealth(app: FastifyInstance, lifecycle: Lifecycle): void;
+
+// @public
+export function requestSignal(request: FastifyRequest): AbortSignal;
 
 // @public
 export interface RouteDeclaration extends Omit<RouteMeta, "timeoutMs"> {
