@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as Schema from "typebox/schema";
 import { toCloudEvent, type Envelope } from "../src/envelope.js";
+import { buildHeaders, readHeaders, toKafkaHeaders } from "../src/headers.js";
 
 const officialSchema = JSON.parse(
   readFileSync(new URL("./fixtures/cloudevents.json", import.meta.url), "utf8"),
@@ -31,5 +32,50 @@ describe("envelope", () => {
     expect(check.Check({ ...event, specversion: 1 })).toBe(false);
     const { id: _id, ...withoutId } = event;
     expect(check.Check(withoutId)).toBe(false);
+  });
+});
+
+describe("headers", () => {
+  it("headers round-trip", () => {
+    const record = buildHeaders(sampleEnvelope);
+    expect(record["content-type"]).toBe("application/json");
+    expect(record.ce_id).toBe(sampleEnvelope.id);
+    expect(record.ce_aggregateversion).toBe("1");
+    const read = readHeaders(toKafkaHeaders(record));
+    expect(read).toEqual({ ok: true, envelope: sampleEnvelope });
+  });
+
+  it("headers: optional attributes are absent when unset, and read back when set", () => {
+    expect(buildHeaders(sampleEnvelope)).not.toHaveProperty("ce_causationid");
+    expect(buildHeaders(sampleEnvelope)).not.toHaveProperty("ce_traceparent");
+    const full: Envelope = { ...sampleEnvelope, causationid: "e-0", traceparent: "00-aaaa-bbbb-01" };
+    const record = buildHeaders(full);
+    expect(record.ce_causationid).toBe("e-0");
+    expect(readHeaders(toKafkaHeaders(record))).toEqual({ ok: true, envelope: full });
+  });
+
+  it("headers: a missing ce_id is a typed failure that names it", () => {
+    const record = buildHeaders(sampleEnvelope);
+    delete (record as Record<string, string>).ce_id;
+    delete (record as Record<string, string>).ce_tenantid;
+    const read = readHeaders(toKafkaHeaders(record));
+    expect(read.ok).toBe(false);
+    if (!read.ok) expect(read.missing.sort()).toEqual(["ce_id", "ce_tenantid"]);
+  });
+
+  it("headers: ce_aggregateversion is a number, and a non-number is invalid, not missing", () => {
+    const read = readHeaders(toKafkaHeaders({ ...buildHeaders(sampleEnvelope), ce_aggregateversion: "abc" }));
+    expect(read.ok).toBe(false);
+    if (!read.ok) {
+      expect(read.missing).toEqual([]);
+      expect(read.invalid).toEqual(["ce_aggregateversion"]);
+    }
+    const ok = readHeaders(toKafkaHeaders(buildHeaders({ ...sampleEnvelope, aggregateversion: 12 })));
+    expect(ok.ok && ok.envelope.aggregateversion).toBe(12);
+  });
+
+  it("headers: unrelated headers are ignored", () => {
+    const map = toKafkaHeaders({ ...buildHeaders(sampleEnvelope), "x-other": "1" });
+    expect(readHeaders(map).ok).toBe(true);
   });
 });
