@@ -1,0 +1,66 @@
+import { reportException, type ChassisLogger } from "@outer-pale/chassis-core";
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { Problem, ProblemException, problem } from "./problem.js";
+
+const CODES: Readonly<Record<number, string>> = {
+  400: "bad-request",
+  401: "unauthenticated",
+  403: "forbidden",
+  404: "not-found",
+  409: "conflict",
+  412: "precondition-failed",
+  413: "payload-too-large",
+  415: "unsupported-media-type",
+  422: "unprocessable",
+  428: "precondition-required",
+  429: "too-many-requests",
+  503: "unavailable",
+  504: "gateway-timeout",
+};
+
+interface Violation {
+  instancePath?: string;
+  message?: string;
+}
+
+function send(request: FastifyRequest, reply: FastifyReply, body: Problem): FastifyReply {
+  const withInstance: Problem = { ...body, instance: body.instance ?? request.url.split("?")[0] ?? "" };
+  // A string is sent as is, so no route response schema reshapes the Problem.
+  return reply.code(body.status).type("application/problem+json").send(JSON.stringify(withInstance));
+}
+
+/**
+ * The chassis error handler (ADR 0009 9.2): every error leaves as an RFC 9457 Problem.
+ * Thrown Problems and 4xx errors are answered as they are and never reported; any other
+ * error is a 500 with no detail and one exception report.
+ */
+export function chassisErrorHandler(logger: ChassisLogger) {
+  return (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply): FastifyReply => {
+    if (error instanceof ProblemException) return send(request, reply, error.problem);
+
+    const fe = error as FastifyError;
+    if (Array.isArray(fe.validation)) {
+      const context = fe.validationContext;
+      const prefix = context === undefined || context === "body" ? "" : `/${context}`;
+      const errors = (fe.validation as Violation[]).map((v) => ({
+        pointer: `${prefix}${v.instancePath ?? ""}`,
+        detail: v.message ?? "invalid",
+      }));
+      return send(request, reply, problem("validation-failed", 400, { detail: "The request failed validation.", errors }));
+    }
+
+    const status = typeof fe.statusCode === "number" ? fe.statusCode : 500;
+    if (status >= 400 && status < 500) {
+      return send(request, reply, problem(CODES[status] ?? `http-${status}`, status));
+    }
+
+    reportException(logger, error, { event: "chassis.http.unhandled_error", contextKind: "request", correlationId: request.id });
+    return send(request, reply, problem("internal-error", 500, { retryable: false }));
+  };
+}
+
+/** Installs the error handler and a 404 Problem on an instance. */
+export function installErrorHandler(app: FastifyInstance, logger: ChassisLogger): void {
+  app.setErrorHandler(chassisErrorHandler(logger));
+  app.setNotFoundHandler((request, reply) => send(request, reply, problem("not-found", 404)));
+}

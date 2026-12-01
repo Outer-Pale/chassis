@@ -6,6 +6,8 @@ import { lifecycle as sharedLifecycle, type ChassisLogger, type Lifecycle } from
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import { Compile } from "typebox/compile";
 import type { TSchema } from "typebox";
+import { installErrorHandler } from "./error-handler.js";
+import { problem } from "./problem.js";
 import { HEALTH_PATHS, registerHealth } from "./health.js";
 import { DEFAULT_TIMEOUT_MS, RouteError, checkRoutes, fastifyPath, type RouteDeclaration } from "./routes.js";
 
@@ -73,13 +75,16 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
   });
 
   // Schemas are TypeBox 1.x: compile and check them as JSON Schema 2020-12 (ADR 0005 5.2).
-  app.setValidatorCompiler(({ schema }) => {
+  app.setValidatorCompiler(({ schema, httpPart }) => {
     const v = validatorFor(schema as TSchema);
     return (data) => {
-      const converted = v.Convert(data);
+      // Only strings from the path and query are converted; a JSON body is never coerced.
+      const converted = httpPart === "params" || httpPart === "querystring" ? v.Convert(data) : data;
       if (v.Check(converted)) return { value: converted };
-      const first = v.Errors(converted)[0];
-      return { error: new Error(first === undefined ? "invalid" : first.message) };
+      const errors = v.Errors(converted);
+      const error = new Error(errors[0]?.message ?? "invalid") as Error & { validation: unknown };
+      error.validation = errors.map((e) => ({ instancePath: e.instancePath, message: e.message }));
+      return { error };
     };
   });
   app.setSerializerCompiler(({ schema }) => {
@@ -110,7 +115,7 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
         .code(503)
         .header("connection", "close")
         .type("application/problem+json")
-        .send({ type: "about:blank", title: "Service Unavailable", status: 503 });
+        .send(JSON.stringify(problem("unavailable", 503, { instance: path })));
     }
     inflight += 1;
     reply.raw.once("close", () => {
@@ -122,6 +127,7 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
     if (state.draining) void reply.header("connection", "close");
   });
 
+  installErrorHandler(app, options.logger);
   registerHealth(app, state);
   for (const r of options.routes) {
     app.route({

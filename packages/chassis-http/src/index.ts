@@ -10,3 +10,6 @@ export {
   routeMeta,
 } from "./routes.js";
 export type { RouteDeclaration, RouteSchemas } from "./routes.js";
+export { PROBLEM_TYPE_BASE, Problem, ProblemException, problem } from "./problem.js";
+export type { ProblemInit } from "./problem.js";
+export { chassisErrorHandler, installErrorHandler } from "./error-handler.js";
