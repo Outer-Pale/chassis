@@ -1,5 +1,42 @@
 {
-  "calls": [],
+  "authz": {
+    "model": "src/authz/model.fga",
+    "relations": [
+      {
+        "relation": "tenant",
+        "sensitive": false,
+        "type": "{{ name_underscore }}_example"
+      },
+      {
+        "relation": "owner",
+        "sensitive": false,
+        "type": "{{ name_underscore }}_example"
+      },
+      {
+        "relation": "viewer",
+        "sensitive": false,
+        "type": "{{ name_underscore }}_example"
+      },
+      {
+        "relation": "can_read",
+        "sensitive": false,
+        "type": "{{ name_underscore }}_example"
+      },
+      {
+        "relation": "can_change",
+        "sensitive": true,
+        "type": "{{ name_underscore }}_example"
+      },
+      {
+        "relation": "can_share",
+        "sensitive": true,
+        "type": "{{ name_underscore }}_example"
+      }
+    ]
+  },
+  "calls": [
+    "permissions"
+  ],
   "database": {
     "poolMax": 10
   },
@@ -13,9 +50,16 @@
         "major": 1,
         "rev": 1,
         "type": "{{ name }}.audit.discard.v1"
+      },
+      {
+        "major": 1,
+        "rev": 1,
+        "type": "{{ name }}.audit.refusal.v1"
       }
     ],
-    "commandTargets": [],
+    "commandTargets": [
+      "permissions"
+    ],
     "commands": [],
     "schemaBase": "{{ schema_base }}",
     "subscriptions": [],
@@ -96,8 +140,11 @@
   "schemaVersion": 1,
   "secrets": [],
   "service": {
-    "chassisVersion": "0.1.6",
+    "chassisVersion": "0.1.7",
     "name": "{{ name }}"
   },
-  "uses": []
+  "uses": [
+    "edge-auth",
+    "permissions"
+  ]
 }

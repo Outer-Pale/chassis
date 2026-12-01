@@ -2,8 +2,9 @@ import { defineService } from "@outer-pale/chassis-core";
 import { createIdempotencyStore } from "@outer-pale/chassis-db";
 import { startEvents } from "@outer-pale/chassis-events";
 import { http, routeMeta } from "@outer-pale/chassis-http";
+import { openAuthz, readAuthzSecrets, registration } from "./authz.ts";
 import { Config } from "./config.ts";
-import { forEvents, openDb, readDbPassword } from "./db.ts";
+import { openDb, readDbPassword } from "./db.ts";
 import { ev } from "./events/example.ts";
 import { routes } from "./routes/index.ts";
 import { subscriptions } from "./subscriptions.ts";
@@ -11,21 +12,34 @@ import { subscriptions } from "./subscriptions.ts";
 const service = defineService({
   name: "{{ name }}",
   config: { schema: Config, file: new URL("../config/config.yaml", import.meta.url).pathname },
+  // OpenFGA is not here: it is reached through the authz.url setting, and is never a start-up dependency (R-6).
+  uses: ["edge-auth", "permissions"],
   http: { routes: routeMeta(routes) },
   database: { poolMax: 10 },
   events: ev.declaration,
+  authz: registration.declaration,
 });
 
 // The service is ready once it listens and its database is reachable and migrated; /livez and /readyz exist from the start.
+// OpenFGA is not part of readiness: with it down the service still starts, and checks fail closed with 503.
 const { config, logger, lifecycle } = await service.start();
-const db = openDb({ service: "{{ name }}", settings: config.settings.db, password: readDbPassword(), lifecycle });
+const { settings } = config;
+const authz = openAuthz({
+  settings: settings.authz,
+  outbound: settings.outbound,
+  permissionsUrl: settings.uses.permissions.url,
+  edgeAuthUrl: settings.uses["edge-auth"].url,
+  ...readAuthzSecrets(),
+  logger,
+});
+const db = openDb({ service: "{{ name }}", settings: settings.db, password: readDbPassword(), lifecycle, authz });
 const app = await http({
   routes,
   logger,
-  auth: { audience: "{{ name }}", ...config.settings.auth },
+  auth: { audience: "{{ name }}", ...settings.auth },
   lifecycle,
   db: createIdempotencyStore(db),
 });
 // Subscriptions start in the background and Kafka shows in /readyz without ever failing it; with none, nothing connects.
-startEvents({ service: "{{ name }}", db: forEvents(db), lifecycle, subscriptions });
+startEvents({ service: "{{ name }}", db, lifecycle, subscriptions });
 await app.listen({ port: 8080, host: "0.0.0.0" });

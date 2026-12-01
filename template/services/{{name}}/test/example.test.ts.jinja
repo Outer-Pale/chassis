@@ -6,6 +6,7 @@ import { mintInternalToken, startTestJwks, startTestPostgres, TEST_ISSUER, type 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DB } from "../src/db-types.ts";
 import { openDb } from "../src/db.ts";
+import { startAuthzRig, type AuthzRig } from "./authz-rig.ts";
 import { routes } from "../src/routes/index.ts";
 
 const TENANT_A = "22222222-2222-4222-8222-222222222222";
@@ -16,6 +17,7 @@ describe("examples", () => {
   let jwks: TestJwks;
   let pg: TestPostgres;
   let db: Db<DB>;
+  let rig: AuthzRig;
   let app: Awaited<ReturnType<typeof http>>;
 
   const headers = async (tenant: string, extra: Record<string, string> = {}) => ({
@@ -30,7 +32,8 @@ describe("examples", () => {
     pg = await startTestPostgres({ services: ["{{ name }}"] });
     const settings = { host: pg.host, port: pg.port, poolMax: 5, connectTimeoutMs: 5000, idleInTransactionTimeoutMs: 20000, defaultStatementTimeoutMs: 10000 };
     await migrate({ service: "{{ name }}", settings, password: pg.password, serviceDir });
-    db = openDb({ service: "{{ name }}", settings, password: pg.password });
+    rig = await startAuthzRig();
+    db = openDb({ service: "{{ name }}", settings, password: pg.password, authz: rig.authz });
     app = await http({
       routes,
       logger: createChassisLogger({ service: "{{ name }}", write: () => undefined }),
@@ -42,6 +45,7 @@ describe("examples", () => {
   afterAll(async () => {
     await app?.close();
     await db?.destroy();
+    await rig?.stop();
     await jwks?.close();
     await pg?.stop();
   }, 60_000);

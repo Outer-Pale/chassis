@@ -1,7 +1,9 @@
+import type { GrantTrxExtras } from "@outer-pale/chassis-authz";
 import { NotFoundError } from "@outer-pale/chassis-db";
 import { ifMatch, setEtag, type RouteDeclaration } from "@outer-pale/chassis-http";
 import type { EventsTrx } from "@outer-pale/chassis-events";
 import Type from "typebox";
+import { access, EXAMPLE_TYPE } from "../authz.ts";
 import type { DB } from "../db-types.ts";
 import { db, examples } from "../db.ts";
 import { exampleChanged, exampleCreated, exampleDeleted } from "../events/example.ts";
@@ -18,7 +20,13 @@ const show = (row: { id: string; name: string; version: string | number | bigint
   version: Number(row.version),
 });
 
-/** `GET /v1/examples/{id}`: one example with its version as the strong ETag. Another tenant's row is a 404. */
+/** The example as an OpenFGA object: its type, its id and the tenant it belongs to (checked before OpenFGA is asked). */
+const asObject = (row: { id: string; tenant_id: string }) => ({ type: EXAMPLE_TYPE, id: row.id, tenant: row.tenant_id });
+
+/**
+ * `GET /v1/examples/{id}`: one example with its version as the strong ETag. Another tenant's row is a 404; a row the caller
+ * may not read (`can_read`) is a 403, audited once a minute per person and example.
+ */
 export const readExample: RouteDeclaration = {
   method: "GET",
   path: "/v1/examples/{id}",
@@ -29,15 +37,16 @@ export const readExample: RouteDeclaration = {
   handler: (request, reply) => {
     const { id } = request.params as { id: string };
     return db().tx(request, async (trx) => {
-      const row = await trx.selectFrom("examples").select(["id", "name", "version"]).where("id", "=", id).executeTakeFirst();
+      const row = await trx.selectFrom("examples").select(["id", "name", "version", "tenant_id"]).where("id", "=", id).executeTakeFirst();
       if (row === undefined) throw new NotFoundError("example", id);
+      await access().require(request, "can_read", asObject(row));
       setEtag(reply, row.version);
       return show(row);
     });
   },
 };
 
-/** `GET /v1/examples`: the caller's examples, newest first, at most 50. */
+/** `GET /v1/examples`: the examples the caller may read, newest first, from the latest 50; one batch check per page. */
 export const listExamples: RouteDeclaration = {
   method: "GET",
   path: "/v1/examples",
@@ -47,8 +56,9 @@ export const listExamples: RouteDeclaration = {
   schema: { response: { 200: Type.Array(Example) } },
   handler: (request) =>
     db().tx(request, async (trx) => {
-      const rows = await trx.selectFrom("examples").select(["id", "name", "version"]).orderBy("id", "desc").limit(50).execute();
-      return rows.map(show);
+      const rows = await trx.selectFrom("examples").select(["id", "name", "version", "tenant_id"]).orderBy("id", "desc").limit(50).execute();
+      const readable = await access().allowed(request, "can_read", rows.map(asObject));
+      return rows.filter((row) => readable.get(row.id) === true).map(show);
     }),
 };
 
@@ -97,7 +107,11 @@ export const deleteExample: RouteDeclaration = {
   },
 };
 
-/** `POST /v1/examples`: creates an example. `Idempotency-Key` is required; a retry replays the stored answer. */
+/**
+ * `POST /v1/examples`: creates an example, owned by its creator. `Idempotency-Key` is required; a retry replays the stored
+ * answer. The owner grant is a command in the same transaction, and is also sent to permissions straight after commit, so
+ * the creator can read the example at once (D-13).
+ */
 export const createExample: RouteDeclaration = {
   method: "POST",
   path: "/v1/examples",
@@ -109,10 +123,11 @@ export const createExample: RouteDeclaration = {
     const { name } = request.body as { name: string };
     // One db.tx per idempotent route: the value it returns is the stored response, so status and headers are set inside it.
     return db().tx(request, async (plain) => {
-      const trx = plain as EventsTrx<DB>;
+      const trx = plain as EventsTrx<DB> & GrantTrxExtras;
       const created = await trx.create(examples, { name });
       const body = show(created.row as { id: string; name: string; version: string | number | bigint });
       await trx.publish(created, exampleCreated.type, body);
+      await trx.grant(created, { relation: "owner" });
       reply.code(201).header("location", `/v1/examples/${body.id}`);
       setEtag(reply, body.version);
       return body;

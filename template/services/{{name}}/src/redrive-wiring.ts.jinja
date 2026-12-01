@@ -1,14 +1,16 @@
 import { migrateOptionsFromEnv } from "@outer-pale/chassis-db";
 import type { RedriveWiring } from "@outer-pale/chassis-events";
-import { forEvents, openDb } from "./db.ts";
+import { openDb } from "./db.ts";
 import { subscriptions } from "./subscriptions.ts";
 
 /**
  * What `chassis events discard` and the redrive command load (`--wiring`, default src/redrive-wiring.ts): the database,
  * built with the events extension, and the handlers a parked record is run through. The settings come from the `DB__*`
  * variables and the `db-password` secret, as in the service's migrate container; nothing here starts the service.
+ * The database has no authz extension: the template's handlers make no grant. A service whose handlers call `trx.grant`
+ * or `access().require` opens authz here too (src/authz.ts) and passes it to `openDb({ authz })`.
  */
 export function wiring(): RedriveWiring {
   const { settings, password } = migrateOptionsFromEnv({ service: "{{ name }}", serviceDir: "." });
-  return { db: forEvents(openDb({ service: "{{ name }}", settings, password })), handlers: subscriptions.flatMap((s) => s.handlers) };
+  return { db: openDb({ service: "{{ name }}", settings, password }), handlers: subscriptions.flatMap((s) => s.handlers) };
 }

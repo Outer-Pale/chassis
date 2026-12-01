@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Authz } from "@outer-pale/chassis-authz";
 import type { Lifecycle } from "@outer-pale/chassis-core";
 import { createDb, DB_PASSWORD_SECRET, defineAggregate, type Db, type DbSettings } from "@outer-pale/chassis-db";
 import type { DB } from "./db-types.ts";
@@ -12,19 +13,22 @@ let current: Db<DB> | undefined;
 
 /**
  * Opens the service's database as `<db>_app` and makes it the one `db()` returns. It carries the events extension, so a
- * transaction has `trx.publish` and a create, change or delete without an event fails at commit. `/readyz` fails while the
+ * transaction has `trx.publish` and a create, change or delete without an event fails at commit. With `authz` (see
+ * src/authz.ts) it also carries authz's extension (`trx.grant`, and the revoke check at commit), after the events one, and
+ * authz writes its refusal audits through it. `/readyz` fails while the
  * database is down or a migration shipped in the image has not been applied (the `<service>-migrate`
  * container applies them; a service never migrates on start-up).
  */
-export function openDb(opts: { service: string; settings: DbSettings; password: string; lifecycle?: Lifecycle }): Db<DB> {
+export function openDb(opts: { service: string; settings: DbSettings; password: string; lifecycle?: Lifecycle; authz?: Authz }): Db<DB> {
   current = createDb<DB>({
     service: opts.service,
     settings: opts.settings,
     password: opts.password,
-    extensions: [ev.extension],
+    extensions: opts.authz === undefined ? [ev.extension] : [ev.extension, opts.authz.extension],
     ...(opts.lifecycle === undefined ? {} : { lifecycle: opts.lifecycle }),
     migrations: { serviceDir: new URL("..", import.meta.url).pathname },
   });
+  opts.authz?.useDb(current);
   return current;
 }
 
@@ -39,7 +43,3 @@ export function readDbPassword(secretsRoot = "/run/secrets/chassis"): string {
   return readFileSync(join(secretsRoot, DB_PASSWORD_SECRET), "utf8");
 }
 
-/** chassis-events takes the untyped `Db`, and a `Db<DB>` is not assignable to it; it only runs transactions, so the cast is safe. */
-export function forEvents(database: Db<DB>): Db {
-  return database as unknown as Db;
-}

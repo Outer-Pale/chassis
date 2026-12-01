@@ -1,0 +1,84 @@
+import { createServer } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
+import type { Authz } from "@outer-pale/chassis-authz";
+import { createChassisLogger } from "@outer-pale/chassis-core";
+import { startFakeOpenFga, type FakeOpenFga } from "@outer-pale/chassis-testing";
+import { openAuthz } from "../src/authz.ts";
+
+/** What src/authz/model.fga computes from each direct relation. The fake OpenFGA has no rewrites, so the stub writes these. */
+const COMPUTED: Record<string, readonly string[]> = {
+  owner: ["owner", "can_read", "can_change", "can_share"],
+  viewer: ["viewer", "can_read"],
+};
+
+/** A fake OpenFGA, a stub edge-auth (service tokens) and a stub permissions (grants), and the service's authz over them. */
+export interface AuthzRig {
+  readonly fake: FakeOpenFga;
+  /** The bodies of the grants the stub permissions received, in order. */
+  readonly grants: Record<string, unknown>[];
+  readonly authz: Authz;
+  stop(): Promise<void>;
+}
+
+async function listen(handle: (method: string, path: string, body: unknown) => { status: number; body?: unknown }) {
+  const sockets = new Set<Socket>();
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      const text = Buffer.concat(chunks).toString("utf8");
+      const out = handle(req.method ?? "", req.url ?? "", text === "" ? undefined : JSON.parse(text));
+      res.writeHead(out.status, out.body === undefined ? {} : { "content-type": "application/json" });
+      res.end(out.body === undefined ? undefined : JSON.stringify(out.body));
+    });
+  });
+  server.on("connection", (s) => {
+    sockets.add(s);
+    s.on("close", () => sockets.delete(s));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    stop: async () => {
+      for (const s of sockets) s.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+/**
+ * Starts the rig and opens the service's authz over it, the way src/main.ts does with the loaded settings. A grant the stub
+ * permissions receives is written into the fake, so a creator can read their example straight after creating it.
+ */
+export async function startAuthzRig(): Promise<AuthzRig> {
+  const fake = await startFakeOpenFga({ storeId: "store-test", modelId: "model-test", presharedKey: "test-openfga-key" });
+  const grants: Record<string, unknown>[] = [];
+  const edgeAuth = await listen((method, path) =>
+    method === "POST" && path === "/v1/service-tokens" ? { status: 200, body: { access_token: "stub-service-token", expires_in: 60 } } : { status: 404 },
+  );
+  const permissions = await listen((method, path, body) => {
+    if (method !== "POST" || path !== "/v1/grants") return { status: 404 };
+    const grant = body as { user: string; relation: string; object: string };
+    grants.push(body as Record<string, unknown>);
+    for (const relation of COMPUTED[grant.relation] ?? [grant.relation]) fake.allow(grant.user, relation, grant.object);
+    return { status: 204 };
+  });
+  const authz = openAuthz({
+    settings: { url: fake.url, storeId: "store-test", modelId: "model-test" },
+    permissionsUrl: permissions.url,
+    edgeAuthUrl: edgeAuth.url,
+    key: "test-openfga-key",
+    clientSecret: "test-client-secret",
+    logger: createChassisLogger({ service: "{{ name }}", write: () => undefined }),
+  });
+  return {
+    fake,
+    grants,
+    authz,
+    stop: async () => {
+      await permissions.stop();
+      await edgeAuth.stop();
+      await fake.stop();
+    },
+  };
+}
