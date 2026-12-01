@@ -56,6 +56,9 @@ export function checkRouteIdempotency(routes: readonly DeclaredRoute[]): string[
 export function checkTenantFirstAndRls(admin: ConformanceConnection, options: TenantFirstOptions): Promise<string[]>;
 
 // @public
+export function compareRevisions(old: unknown, next: unknown): string[];
+
+// @public
 export function conformance(service: ConformanceService, options: ConformanceOptions): void;
 
 // @public
@@ -231,6 +234,36 @@ export interface RouteCheckContext {
         body: string;
     }>;
     tokenFor(tenant: string): Promise<string>;
+}
+
+// @public
+export interface SchemaFinding {
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly gate: SchemaGate;
+    // (undocumented)
+    readonly message: string;
+}
+
+// @public
+export type SchemaGate = "edited-revision" | "breaking-revision" | "rev-sequence" | "unknown-keyword" | "file-name" | "base-ref";
+
+// @public
+export function schemaGates(options: SchemaGatesOptions): SchemaGatesResult;
+
+// @public
+export interface SchemaGatesOptions {
+    readonly baseRef?: string;
+    readonly dir: string;
+}
+
+// @public
+export interface SchemaGatesResult {
+    // (undocumented)
+    readonly findings: readonly SchemaFinding[];
+    // (undocumented)
+    readonly ok: boolean;
 }
 
 // @public
