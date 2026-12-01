@@ -2,7 +2,7 @@ import Type from "typebox";
 import { describe, expect, it } from "vitest";
 import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
 import { auth, authed } from "./helpers.js";
-import { http, requestSignal, type RouteDeclaration } from "@outer-pale/chassis-http";
+import { CHASSIS_DEADLINE, http, requestSignal, type RouteDeclaration } from "@outer-pale/chassis-http";
 
 const ok = Type.Object({ ok: Type.Boolean() });
 
@@ -89,6 +89,25 @@ describe("request deadline (REQ-4.7, REQ-4.9, IDN-04)", () => {
     expect(a.statusCode).toBe(200);
     const b = await app.inject({ method: "GET", url: "/v1/x", headers: { ...authed, "x-chassis-budget-ms": "" } });
     expect(b.statusCode).toBe(200);
+    await app.close();
+  });
+  it("exposes the absolute deadline on verified requests only (D-04)", async () => {
+    const seen: Record<string, unknown> = {};
+    const { app } = await build((request) => {
+      seen["verified"] = (request as unknown as Record<symbol, unknown>)[CHASSIS_DEADLINE];
+      return { ok: true };
+    }, { timeoutMs: 5000 });
+    app.addHook("onResponse", async (request) => {
+      if (request.url.startsWith("/livez")) seen["health"] = (request as unknown as Record<symbol, unknown>)[CHASSIS_DEADLINE];
+    });
+    const before = Date.now();
+    await app.inject({ method: "GET", url: "/v1/x", headers: authed });
+    await app.inject({ method: "GET", url: "/livez" });
+    expect(Symbol.keyFor(CHASSIS_DEADLINE)).toBe("chassis.deadline");
+    const deadline = seen["verified"] as number;
+    expect(deadline).toBeGreaterThanOrEqual(before + 5000);
+    expect(deadline).toBeLessThanOrEqual(Date.now() + 5000);
+    expect(seen["health"]).toBeUndefined();
     await app.close();
   });
 });

@@ -33,6 +33,12 @@ export function buildOpenApi(input: OpenApiInput): Json;
 export type Caller = Readonly<Pick<InternalTokenClaims, "sub" | "client_id" | "tenant" | "scope" | "jti">>;
 
 // @public
+export const CHASSIS_DEADLINE: unique symbol;
+
+// @public
+export const CHASSIS_PROBLEM: unique symbol;
+
+// @public
 export function chassisErrorHandler(logger: ChassisLogger): (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => FastifyReply;
 
 // @public
@@ -84,6 +90,9 @@ export interface HttpOptions {
 
 // @public
 export type Idempotency = "required" | "optional" | "none";
+
+// @public
+export function ifMatch(request: FastifyRequest): number;
 
 // @public
 export function installDeadline(app: FastifyInstance): void;
@@ -215,6 +224,9 @@ export interface RouteSchemas {
     query?: TSchema;
     response: Readonly<Record<number, TSchema>>;
 }
+
+// @public
+export function setEtag(reply: FastifyReply, version: number | bigint | string): FastifyReply;
 
 // @public
 export interface VerifierOptions {
