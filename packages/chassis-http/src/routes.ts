@@ -42,11 +42,20 @@ export class RouteError extends Error {
 
 const isSchema = (v: unknown): boolean => typeof v === "object" && v !== null;
 
-/** Every reason these routes cannot be registered. Empty when they can. */
-export function checkRoutes(routes: readonly RouteDeclaration[]): string[] {
+/** The only service that may declare `auth: "none-internal"`: it issues the internal tokens (REQ-5.5). */
+export const NONE_INTERNAL_SERVICE = "edge-auth";
+
+/**
+ * Every reason these routes cannot be registered. Empty when they can. `service` is the service's
+ * own name; without it (or with any name but `edge-auth`) a `none-internal` route is refused.
+ */
+export function checkRoutes(routes: readonly RouteDeclaration[], service?: string): string[] {
   const errors: string[] = [];
   for (const r of routes) {
     const id = `${r.method} ${r.path}`;
+    if (r.auth === "none-internal" && service !== NONE_INTERNAL_SERVICE) {
+      errors.push(`${id}: none-internal is only allowed in ${NONE_INTERNAL_SERVICE}`);
+    }
     if ((r as { public?: unknown }).public !== undefined && (r as { public?: unknown }).public !== false) {
       errors.push(`${id}: public routes are refused; every route needs an internal token`);
     }

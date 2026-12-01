@@ -26,4 +26,18 @@ describe("chassis declarations export (REQ-3.16)", () => {
     });
     expect(r.stdout).not.toContain("fixture.ready");
   });
+
+  it("writes auth none-internal for a route declared that way (REQ-5.5)", () => {
+    const out = mkdtempSync(join(tmpdir(), "chassis-export-"));
+    const edge = new URL("./fixtures/svc/edge-auth.ts", import.meta.url).pathname;
+    const r = spawnSync("node", [bin, "declarations", "export", "--service", edge, "--out", out], { encoding: "utf8" });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const doc = JSON.parse(readFileSync(join(out, "edge-auth", "declarations.json"), "utf8")) as {
+      http: { routes: { path: string; auth: string; public: boolean }[] };
+    };
+    expect(doc.http.routes.map((x) => [x.path, x.auth, x.public])).toEqual([
+      ["/.well-known/jwks.json", "none-internal", false],
+      ["/v1/authorize", "none-internal", false],
+    ]);
+  });
 });

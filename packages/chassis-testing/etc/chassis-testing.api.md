@@ -7,6 +7,18 @@
 import { JWK } from 'jose';
 
 // @public
+export interface AccessTokenOptions {
+    alg?: MintAlg;
+    aud?: string | readonly string[];
+    claims?: Record<string, unknown>;
+    expiresIn?: number;
+    iss?: string;
+    jwks: TestJwks;
+    omit?: readonly string[];
+    typ?: string;
+}
+
+// @public
 export function conformance(service: ConformanceService, options: ConformanceOptions): void;
 
 // @public (undocumented)
@@ -17,6 +29,7 @@ export interface ConformanceOptions {
 
 // @public
 export interface ConformanceRoute {
+    auth?: "internal" | "none-internal";
     // (undocumented)
     method: string;
     // (undocumented)
@@ -49,6 +62,12 @@ export interface InjectableService {
 }
 
 // @public
+export function mintAccessToken(options: AccessTokenOptions): Promise<string>;
+
+// @public
+export type MintAlg = "EdDSA" | "RS256" | "HS256";
+
+// @public
 export interface MintClaims {
     // (undocumented)
     aud: string;
@@ -71,7 +90,7 @@ export function mintInternalToken(claims: Partial<MintClaims>, options: MintOpti
 
 // @public
 export interface MintOptions {
-    alg?: "EdDSA" | "HS256";
+    alg?: MintAlg;
     aud?: string;
     expiresIn?: number;
     jwks: TestJwks;
@@ -80,13 +99,19 @@ export interface MintOptions {
 }
 
 // @public
-export function startTestJwks(): Promise<TestJwks>;
+export const NONE_INTERNAL_SKIP_REASON = "none-internal routes have no token to refuse (REQ-5.12)";
+
+// @public
+export function startTestJwks(options?: {
+    alg?: TestJwksAlg;
+}): Promise<TestJwks>;
 
 // @public
 export const TEST_ISSUER = "http://edge-auth:8080";
 
 // @public
 export interface TestJwks {
+    readonly alg: TestJwksAlg;
     close(): Promise<void>;
     readonly kid: string;
     readonly privateKey: CryptoKey;
@@ -95,6 +120,9 @@ export interface TestJwks {
     readonly requests: readonly string[];
     readonly url: string;
 }
+
+// @public
+export type TestJwksAlg = "EdDSA" | "RS256";
 
 // (No @packageDocumentation comment for this package)
 
