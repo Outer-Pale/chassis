@@ -4,9 +4,22 @@
 
 ```ts
 
+import type { Logger } from 'pino';
 import { Static } from 'typebox';
 import type { TObject } from 'typebox';
 import Type from 'typebox';
+
+// @public (undocumented)
+export type ChassisLogger = Logger;
+
+// @public (undocumented)
+export interface ChassisLoggerOptions {
+    level?: string;
+    secrets?: Readonly<Record<string, string>>;
+    service: string;
+    version?: string;
+    write?: (line: string) => void;
+}
 
 // @public
 export const chassisVersion = "0.1.0";
@@ -27,6 +40,12 @@ export type ConfigSource = {
     kind: "override";
     variable: string;
 };
+
+// @public
+export type ContextKind = "request" | "message" | "job" | "system";
+
+// @public
+export function createChassisLogger(options: ChassisLoggerOptions): ChassisLogger;
 
 // @public
 export const DeclarationsV1: Type.TObject<{
@@ -67,6 +86,21 @@ export interface ExitHooks {
 }
 
 // @public
+export function fingerprint(type: string, event: string, stack: string): string;
+
+// @public
+export function flushTelemetry(): Promise<void>;
+
+// @public
+export function installReporter(logger: ChassisLogger, options?: InstallReporterOptions): void;
+
+// @public (undocumented)
+export interface InstallReporterOptions {
+    exit?: (code: number) => void;
+    flush?: () => Promise<void>;
+}
+
+// @public
 export function loadConfig<S extends TObject>(opts: LoadConfigOptions<S>): LoadedConfig<S>;
 
 // @public
@@ -92,6 +126,29 @@ export interface LoadedConfig<S extends TObject> {
     readonly settings: Static<S>;
     readonly sources: Readonly<Record<string, ConfigSource>>;
 }
+
+// @public
+export function reportException(logger: ChassisLogger, error: unknown, options: ReportOptions): void;
+
+// @public (undocumented)
+export interface ReportOptions {
+    // (undocumented)
+    contextKind: ContextKind;
+    // (undocumented)
+    correlationId?: string | null;
+    event: string;
+    // (undocumented)
+    tenant?: string | null;
+}
+
+// @public
+export function runStartupSpan<T>(fn: () => Promise<T> | T): Promise<T>;
+
+// @public
+export function shapeLine(raw: string, secrets?: Readonly<Record<string, string>>): string;
+
+// @public (undocumented)
+export const STARTUP_SPAN_NAME = "chassis.startup";
 
 // (No @packageDocumentation comment for this package)
 
