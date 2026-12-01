@@ -69,6 +69,9 @@ export function checkRoutes(routes: readonly RouteDeclaration[], service?: strin
     if (r.auth === "none-internal" && service !== NONE_INTERNAL_SERVICE) {
       errors.push(`${id}: none-internal is only allowed in ${NONE_INTERNAL_SERVICE}`);
     }
+    if (r.acceptsOnBehalfOf === true && service !== PERMISSIONS_SERVICE) {
+      errors.push(`${id}: acceptsOnBehalfOf is only allowed in ${PERMISSIONS_SERVICE}`);
+    }
     if ((r as { public?: unknown }).public !== undefined && (r as { public?: unknown }).public !== false) {
       errors.push(`${id}: public routes are refused; every route needs an internal token`);
     }
@@ -103,6 +106,7 @@ export function routeMeta(routes: readonly RouteDeclaration[]): RouteMeta[] {
     path: r.path,
     auth: r.auth,
     callers: r.callers,
+    ...(r.acceptsOnBehalfOf === undefined ? {} : { acceptsOnBehalfOf: r.acceptsOnBehalfOf }),
     idempotent: r.method === "GET" || r.idempotent !== "none",
     ...(r.timeoutMs === undefined ? {} : { timeoutMs: r.timeoutMs }),
   }));
