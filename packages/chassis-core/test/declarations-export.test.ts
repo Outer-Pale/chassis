@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { chassisVersion } from "../src/version.js";
 
 const bin = new URL("../bin/chassis.js", import.meta.url).pathname;
 const main = new URL("./fixtures/svc/main.ts", import.meta.url).pathname;
@@ -15,7 +16,10 @@ describe("chassis declarations export (REQ-3.16)", () => {
       encoding: "utf8",
     });
     expect(r.status).toBe(0);
-    expect(readFileSync(join(out, "sample", "declarations.json"), "utf8")).toBe(readFileSync(golden, "utf8"));
+    expect(readFileSync(join(out, "sample", "declarations.json"), "utf8")).toBe(
+      // The golden file records the chassis version it was written at; the export records the current one.
+      readFileSync(golden, "utf8").replace('"chassisVersion": "0.1.0"', `"chassisVersion": "${chassisVersion}"`),
+    );
   });
 
   it("does not start the service while exporting", () => {
