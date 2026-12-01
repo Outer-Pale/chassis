@@ -31,5 +31,9 @@ export type {
 export { buildAsyncApi, renderAsyncApi } from "./declarations/asyncapi.js";
 export { createOutbound } from "./outbound/client.js";
 export type { CreateOutboundOptions, Outbound, OutboundRequest, OutboundResponse, OutboundTarget } from "./outbound/client.js";
+export { OutboundSettings, TargetSettings } from "./outbound/config.js";
+export type { OutboundSettingsType, TargetSettingsType } from "./outbound/config.js";
+export { serviceTokens } from "./outbound/token-source.js";
+export type { ServiceTokens, ServiceTokensOptions } from "./outbound/token-source.js";
 export type { BreakerReport, OutboundReport } from "./outbound/breaker.js";
 export { OutboundDeadline, OutboundUnavailable, UpstreamError } from "./outbound/errors.js";

@@ -78,8 +78,14 @@ export function createOutbound(options: CreateOutboundOptions): Outbound;
 
 // @public (undocumented)
 export interface CreateOutboundOptions {
+    clock?: {
+        now?: () => number;
+        sleep?: (ms: number) => Promise<void>;
+        random?: () => number;
+    };
     // (undocumented)
     report: OutboundReport;
+    settings?: OutboundSettingsType;
     // (undocumented)
     targets: Record<string, OutboundTarget>;
 }
@@ -336,6 +342,53 @@ export interface OutboundResponse {
     status: number;
 }
 
+// @public
+export const OutboundSettings: Type.TObject<{
+    default: Type.TObject<{
+        breaker: Type.TObject<{
+            threshold: Type.TNumber;
+            windowMs: Type.TInteger;
+            minimumRps: Type.TNumber;
+            halfOpenAfterMs: Type.TInteger;
+        }>;
+        bulkhead: Type.TInteger;
+        retries: Type.TInteger;
+    }>;
+    openfga: Type.TObject<{
+        breaker: Type.TObject<{
+            threshold: Type.TNumber;
+            windowMs: Type.TInteger;
+            minimumRps: Type.TNumber;
+            halfOpenAfterMs: Type.TInteger;
+        }>;
+        bulkhead: Type.TInteger;
+        retries: Type.TInteger;
+    }>;
+    permissions: Type.TObject<{
+        breaker: Type.TObject<{
+            threshold: Type.TNumber;
+            windowMs: Type.TInteger;
+            minimumRps: Type.TNumber;
+            halfOpenAfterMs: Type.TInteger;
+        }>;
+        bulkhead: Type.TInteger;
+        retries: Type.TInteger;
+    }>;
+    edgeAuth: Type.TObject<{
+        breaker: Type.TObject<{
+            threshold: Type.TNumber;
+            windowMs: Type.TInteger;
+            minimumRps: Type.TNumber;
+            halfOpenAfterMs: Type.TInteger;
+        }>;
+        bulkhead: Type.TInteger;
+        retries: Type.TInteger;
+    }>;
+}>;
+
+// @public (undocumented)
+export type OutboundSettingsType = Static<typeof OutboundSettings>;
+
 // @public (undocumented)
 export interface OutboundTarget {
     url: string;
@@ -343,7 +396,7 @@ export interface OutboundTarget {
 
 // @public
 export class OutboundUnavailable extends Error {
-    constructor(target: string);
+    constructor(target: string, reason?: "circuit open" | "bulkhead full");
     // (undocumented)
     readonly retryable = true;
     // (undocumented)
@@ -422,6 +475,23 @@ export interface Service<S extends TObject> {
     start(): Promise<StartedService<S>>;
 }
 
+// @public (undocumented)
+export interface ServiceTokens {
+    get(audience: string, tenant: string): Promise<string>;
+}
+
+// @public
+export function serviceTokens(options: ServiceTokensOptions): ServiceTokens;
+
+// @public (undocumented)
+export interface ServiceTokensOptions {
+    budgetMs?: number;
+    now?: () => number;
+    outbound: Outbound;
+    secret: string;
+    service: string;
+}
+
 // @public
 export function shapeLine(raw: string, secrets?: Readonly<Record<string, string>>): string;
 
@@ -445,11 +515,28 @@ export const STARTUP_SPAN_NAME = "chassis.startup";
 export type SubscriptionDeclaration = Static<typeof Subscription>;
 
 // @public
+export const TargetSettings: Type.TObject<{
+    breaker: Type.TObject<{
+        threshold: Type.TNumber;
+        windowMs: Type.TInteger;
+        minimumRps: Type.TNumber;
+        halfOpenAfterMs: Type.TInteger;
+    }>;
+    bulkhead: Type.TInteger;
+    retries: Type.TInteger;
+}>;
+
+// @public (undocumented)
+export type TargetSettingsType = Static<typeof TargetSettings>;
+
+// @public
 export class UpstreamError extends Error {
     constructor(target: string, message: string, options?: {
         status?: number;
         cause?: unknown;
+        retryable?: boolean;
     });
+    readonly retryable: boolean;
     // (undocumented)
     readonly status: number | undefined;
     // (undocumented)
