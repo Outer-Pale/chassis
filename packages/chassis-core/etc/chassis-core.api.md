@@ -75,6 +75,35 @@ export const DeclarationsV1: Type.TObject<{
     database: Type.TOptional<Type.TObject<{
         poolMax: Type.TInteger;
     }>>;
+    events: Type.TOptional<Type.TObject<{
+        schemaBase: Type.TString;
+        aggregates: Type.TArray<Type.TString>;
+        types: Type.TArray<Type.TObject<{
+            major: Type.TInteger;
+            rev: Type.TInteger;
+            type: Type.TString;
+            aggregate: Type.TString;
+            kind: Type.TEnum<["notification", "state"]>;
+        }>>;
+        commands: Type.TArray<Type.TObject<{
+            major: Type.TInteger;
+            rev: Type.TInteger;
+            type: Type.TString;
+        }>>;
+        audits: Type.TArray<Type.TObject<{
+            major: Type.TInteger;
+            rev: Type.TInteger;
+            type: Type.TString;
+        }>>;
+        subscriptions: Type.TArray<Type.TObject<{
+            subscriber: Type.TString;
+            topic: Type.TString;
+            mode: Type.TUnion<[Type.TLiteral<"inTransaction">, Type.TLiteral<"outsideTransaction">]>;
+            types: Type.TArray<Type.TString>;
+        }>>;
+        commandTargets: Type.TArray<Type.TString>;
+        acceptsCommandsFrom: Type.TArray<Type.TString>;
+    }>>;
 }>;
 
 // @public
@@ -92,6 +121,7 @@ export interface DefineServiceOptions<S extends TObject> {
     database?: {
         poolMax: number;
     };
+    events?: EventsDeclaration;
     // (undocumented)
     http: {
         port?: number;
@@ -110,6 +140,16 @@ export const DRAIN_DEADLINE_MS = 20000;
 
 // @public
 export type Drainer = () => Promise<void> | void;
+
+// Warning: (ae-forgotten-export) The symbol "Events" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type EventsDeclaration = Static<typeof Events>;
+
+// Warning: (ae-forgotten-export) The symbol "EventType" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type EventTypeDeclaration = Static<typeof EventType>;
 
 // @public
 export interface ExitHooks {
@@ -195,7 +235,20 @@ export interface LoadedConfig<S extends TObject> {
 }
 
 // @public
+export const PLATFORM_INDEX_PATH = "/etc/chassis/platform/index.json";
+
+// Warning: (ae-forgotten-export) The symbol "PlatformIndexSchema" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type PlatformIndex = Static<typeof PlatformIndexSchema>;
+
+// @public
 export type ReadinessCheck = () => Promise<true | string>;
+
+// @public
+export function readPlatformIndex(options?: {
+    path?: string;
+}): PlatformIndex;
 
 // @public
 export function registerDrainer(fn: Drainer): void;
@@ -243,10 +296,16 @@ export interface StartedService<S extends TObject> {
     lifecycle: Lifecycle;
     // (undocumented)
     logger: ChassisLogger;
+    platformIndex(): PlatformIndex | undefined;
 }
 
 // @public (undocumented)
 export const STARTUP_SPAN_NAME = "chassis.startup";
+
+// Warning: (ae-forgotten-export) The symbol "Subscription" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type SubscriptionDeclaration = Static<typeof Subscription>;
 
 // (No @packageDocumentation comment for this package)
 

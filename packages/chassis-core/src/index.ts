@@ -1,6 +1,9 @@
 export { chassisVersion } from "./version.js";
 
 export { DeclarationsV1 } from "./declarations/schema.js";
+export type { EventsDeclaration, EventTypeDeclaration, SubscriptionDeclaration } from "./declarations/schema.js";
+export { PLATFORM_INDEX_PATH, readPlatformIndex } from "./platform-index.js";
+export type { PlatformIndex } from "./platform-index.js";
 export { ConfigError, loadConfig, loadConfigOrExit } from "./config/load.js";
 export type { ConfigSource, ExitHooks, LoadConfigOptions, LoadedConfig } from "./config/load.js";
 export { describeConfig } from "./config/describe.js";

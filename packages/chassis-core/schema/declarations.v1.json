@@ -21,6 +21,180 @@
       ],
       "type": "object"
     },
+    "events": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptsCommandsFrom": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "aggregates": {
+          "items": {
+            "pattern": "^(?!audit$)[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "audits": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "major": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "rev": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "type": {
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "major",
+              "rev"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "commandTargets": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "commands": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "major": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "rev": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "type": {
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "major",
+              "rev"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "schemaBase": {
+          "pattern": "^https?://.*[^/]$",
+          "type": "string"
+        },
+        "subscriptions": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "anyOf": [
+                  {
+                    "const": "inTransaction",
+                    "type": "string"
+                  },
+                  {
+                    "const": "outsideTransaction",
+                    "type": "string"
+                  }
+                ]
+              },
+              "subscriber": {
+                "pattern": "^[a-z][a-z0-9-]*\\.[A-Za-z0-9._-]+$",
+                "type": "string"
+              },
+              "topic": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "types": {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "subscriber",
+              "topic",
+              "mode",
+              "types"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "types": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "aggregate": {
+                "pattern": "^(?!audit$)[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "notification",
+                  "state"
+                ]
+              },
+              "major": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "rev": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "type": {
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "aggregate",
+              "kind",
+              "major",
+              "rev"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schemaBase",
+        "aggregates",
+        "types",
+        "commands",
+        "audits",
+        "subscriptions",
+        "commandTargets",
+        "acceptsCommandsFrom"
+      ],
+      "type": "object"
+    },
     "http": {
       "additionalProperties": false,
       "properties": {
