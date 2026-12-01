@@ -22,6 +22,9 @@ export interface AccessTokenOptions {
 export const ADDITIVE_RULES: readonly string[];
 
 // @public
+export function assertOutbox(rows: readonly OutboxRecord[], expected: readonly ExpectedOutbox[]): void;
+
+// @public
 export const CHASSIS_GLOBAL_TABLES: readonly string[];
 
 // @public
@@ -132,6 +135,22 @@ export interface DeclaredRoute {
 export const ENFORCED_RULES: readonly string[];
 
 // @public
+export interface ExpectedOutbox {
+    // (undocumented)
+    readonly aggregateid?: string;
+    // (undocumented)
+    readonly kind?: string;
+    // (undocumented)
+    readonly payload?: unknown;
+    // (undocumented)
+    readonly topic?: string;
+    // (undocumented)
+    readonly type: string;
+    // (undocumented)
+    readonly version?: number;
+}
+
+// @public
 export const GLOBAL_MARKER = "-- chassis:global";
 
 // @public
@@ -224,6 +243,47 @@ export interface MintOptions {
 
 // @public
 export const NONE_INTERNAL_SKIP_REASON = "none-internal routes have no token to refuse (REQ-5.12)";
+
+// @public
+export interface OutboxAdmin {
+    // (undocumented)
+    admin(sql: string, database?: string): Promise<string>;
+}
+
+// @public
+export interface OutboxQueryClient {
+    // (undocumented)
+    query(text: string, values?: unknown[]): Promise<{
+        rows: unknown[];
+    }>;
+}
+
+// @public
+export interface OutboxRecord {
+    // (undocumented)
+    readonly [column: string]: unknown;
+    // (undocumented)
+    readonly aggregateid: string;
+    // (undocumented)
+    readonly aggregatetype: string | null;
+    // (undocumented)
+    readonly ce_aggregateversion: number | null;
+    // (undocumented)
+    readonly kind: string;
+    // (undocumented)
+    readonly payload: unknown;
+    // (undocumented)
+    readonly seq: number;
+    // (undocumented)
+    readonly topic: string;
+    // (undocumented)
+    readonly type: string;
+}
+
+// @public
+export function readOutbox(source: OutboxQueryClient | OutboxAdmin, service: string, options?: {
+    afterSeq?: number;
+}): Promise<OutboxRecord[]>;
 
 // @public
 export interface RouteCheckContext {

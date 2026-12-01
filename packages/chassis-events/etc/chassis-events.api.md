@@ -4,7 +4,13 @@
 
 ```ts
 
+import type { ChangeResult } from '@outer-pale/chassis-db';
+import type { DeleteResult } from '@outer-pale/chassis-db';
+import type { EventsInput } from '@outer-pale/chassis-core';
 import { Static } from 'typebox';
+import type { Trx } from '@outer-pale/chassis-db';
+import type { TSchema } from 'typebox';
+import type { TxExtension } from '@outer-pale/chassis-db';
 import Type from 'typebox';
 
 // @public
@@ -20,13 +26,60 @@ export function buildHeaders(envelope: Envelope): HeaderRecord;
 export function ceDataschema(schemaBase: string, service: string, ceType: string, rev: number): string;
 
 // @public
+export class ChangeWithoutEventError extends Error {
+    constructor(unpublished: readonly {
+        aggregate: string;
+        id: string;
+        op: string;
+    }[]);
+}
+
+// @public
 export function commandTopic(target: string): string;
 
 // @public
 export function commandType(target: string, command: string, majorVersion: number): string;
 
+// @public
+export interface ContextColumns {
+    // (undocumented)
+    readonly ce_authclaims: string;
+    // (undocumented)
+    readonly ce_authid: string;
+    // (undocumented)
+    readonly ce_authtype: string;
+    // (undocumented)
+    readonly ce_causationid: string | null;
+    // (undocumented)
+    readonly ce_correlationid: string;
+    // (undocumented)
+    readonly ce_traceparent: string | null;
+}
+
+// @public
+export interface DefinedEvent {
+    // (undocumented)
+    readonly aggregate: string;
+    // (undocumented)
+    readonly kind: "notification" | "state";
+    // (undocumented)
+    readonly major: number;
+    problems(payload: unknown): string[];
+    // (undocumented)
+    readonly rev: number;
+    readonly schema: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly type: string;
+}
+
+// @public
+export function defineEvent(definition: EventDefinition): DefinedEvent;
+
 // @public (undocumented)
 export type Envelope = Static<typeof EnvelopeSchema>;
+
+// @public
+export function envelopeFromContext(ctx: object, service: string): ContextColumns;
 
 // @public
 export const EnvelopeSchema: Type.TObject<{
@@ -48,6 +101,58 @@ export const EnvelopeSchema: Type.TObject<{
 }>;
 
 // @public
+export interface EventDefinition {
+    // (undocumented)
+    readonly aggregate: string;
+    readonly kind: "notification" | "state";
+    // (undocumented)
+    readonly major: number;
+    readonly rev: number;
+    readonly schema: TSchema | Readonly<Record<string, unknown>>;
+    readonly type: string;
+}
+
+// @public
+export interface Events {
+    // (undocumented)
+    readonly declaration: EventsInput;
+    // (undocumented)
+    readonly extension: TxExtension;
+}
+
+// @public
+export function events(options: EventsOptions): Events;
+
+// @public (undocumented)
+export interface EventsOptions {
+    // (undocumented)
+    readonly acceptsCommandsFrom?: readonly string[];
+    // (undocumented)
+    readonly aggregates: readonly string[];
+    // (undocumented)
+    readonly audits?: EventsInput["audits"];
+    // (undocumented)
+    readonly commands?: EventsInput["commands"];
+    // (undocumented)
+    readonly commandTargets?: readonly string[];
+    readonly schemaBase: string;
+    // (undocumented)
+    readonly service: string;
+    // (undocumented)
+    readonly subscriptions?: EventsInput["subscriptions"];
+    // (undocumented)
+    readonly types: readonly DefinedEvent[];
+}
+
+// @public
+export type EventsTrx<DB = unknown> = Trx<DB> & EventsTrxExtras;
+
+// @public
+export interface EventsTrxExtras {
+    publish(result: ChangeResult | DeleteResult, type: string, payload: unknown): Promise<void>;
+}
+
+// @public
 export function eventTopic(service: string, aggregate: string): string;
 
 // @public
@@ -55,6 +160,39 @@ export function eventType(service: string, aggregate: string, verb: string, majo
 
 // @public (undocumented)
 export type HeaderRecord = Record<string, string>;
+
+// @public
+export class InvalidEventPayloadError extends Error {
+    constructor(type: string, rev: number, problems: readonly string[]);
+    // (undocumented)
+    readonly problems: readonly string[];
+}
+
+// @public
+export const MESSAGE_CONTEXT: unique symbol;
+
+// @public
+export interface MessageContext {
+    // (undocumented)
+    readonly actor: {
+        readonly type: string;
+        readonly id: string;
+        readonly claims?: string;
+    };
+    // (undocumented)
+    readonly correlationId: string;
+    readonly id: string;
+}
+
+// @public
+export class NoActorError extends Error {
+    constructor();
+}
+
+// @public
+export class NotAResultOfThisTransactionError extends Error {
+    constructor();
+}
 
 // @public (undocumented)
 export type ParsedType = {
@@ -96,6 +234,16 @@ export function toCloudEvent(envelope: Envelope, data: unknown): Record<string, 
 
 // @public
 export function toKafkaHeaders(record: HeaderRecord): Map<Buffer, Buffer>;
+
+// @public
+export class UndeclaredEventTypeError extends Error {
+    constructor(type: string);
+}
+
+// @public
+export class WrongAggregateError extends Error {
+    constructor(type: string, declared: string, actual: string);
+}
 
 // (No @packageDocumentation comment for this package)
 

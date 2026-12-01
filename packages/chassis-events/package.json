@@ -24,11 +24,12 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "check": "publint && attw --pack . --profile esm-only && api-extractor run",
-    "test": "tsc -p tsconfig.json && vitest run"
+    "test": "tsc -p tsconfig.json && tsc -p tsconfig.test.json && vitest run"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "catalog:",
     "@microsoft/api-extractor": "catalog:",
+    "@opentelemetry/context-async-hooks": "catalog:",
     "@outer-pale/chassis-testing": "workspace:*",
     "@outer-pale/chassis-tsconfig": "workspace:*",
     "@types/node": "catalog:",
@@ -41,6 +42,7 @@
     "@outer-pale/chassis-core": "workspace:*",
     "@outer-pale/chassis-db": "workspace:*",
     "@platformatic/kafka": "catalog:",
+    "kysely": "0.29.9",
     "typebox": "catalog:"
   }
 }

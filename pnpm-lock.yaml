@@ -201,6 +201,9 @@ catalogs:
     '@opentelemetry/api':
       specifier: ^1.10.0
       version: 1.10.0
+    '@opentelemetry/context-async-hooks':
+      specifier: ^3.1.1
+      version: 3.1.1
     '@opentelemetry/sdk-node':
       specifier: ^0.301.2
       version: 0.301.2
@@ -401,6 +404,9 @@ importers:
       '@platformatic/kafka':
         specifier: 'catalog:'
         version: 2.19.0(supports-color@8.1.1)
+      kysely:
+        specifier: 0.29.9
+        version: 0.29.9
       typebox:
         specifier: 'catalog:'
         version: 1.4.7
@@ -411,6 +417,9 @@ importers:
       '@microsoft/api-extractor':
         specifier: 'catalog:'
         version: 7.60.2(@types/node@26.6.11)
+      '@opentelemetry/context-async-hooks':
+        specifier: 'catalog:'
+        version: 3.1.1(@opentelemetry/api@1.10.0)
       '@outer-pale/chassis-testing':
         specifier: workspace:*
         version: link:../chassis-testing
