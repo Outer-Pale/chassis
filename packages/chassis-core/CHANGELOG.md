@@ -1,5 +1,13 @@
 # @outer-pale/chassis-core
 
+## 0.1.7
+
+### Patch Changes
+
+- a3f584a: Declarations v1 accept `calls` as service names (the `maxItems: 0` pin is gone), gain the optional `authz` block (model module and relations with a `sensitive` flag) and the optional route field `acceptsOnBehalfOf`. `defineService({ authz })` exports `calls` and the block, and refuses an authz registration whose events declaration has no `permissions` command target (OUT-198).
+- 11fb0cf: chassis-core: `createOutbound({ targets, report })`, the outbound client. One undici `Pool` and one S-1 breaker per named target; the breaker is always on. It opens when more than 50% of the calls in a 10 s window fail (at least 20 calls), stays open 5 s, then lets one probe through. Network errors, 502, 503 and 504 count; a 4xx never does. An open breaker makes no network call and throws `OutboundUnavailable` (`retryable: true`), with one `report` per opening; a spent time budget throws `OutboundDeadline` with no call. New runtime dependencies: `undici` 8.13.1 and `cockatiel` 4.0.0 (exact pins).
+- 08c53cf: chassis-core: the outbound client is complete. `OutboundSettings` (exported, with `TargetSettings`) names `openfga`, `permissions` and `edgeAuth` as fixed keys plus a `default` block, each with `breaker { threshold 0.5, windowMs 10000, minimumRps 2, halfOpenAfterMs 5000 }`, `bulkhead 32` and `retries 2`; `config describe` prints them and `OUTBOUND__OPENFGA__BREAKER__THRESHOLD` and its siblings override them. `createOutbound({ targets, settings, report })` builds each target from its block. Retries sit outside the breaker: at most `retries`, only for GET, HEAD, PUT or a call with an `Idempotency-Key`, only after a network error, 502, 503, 504 or a 429 with `Retry-After`, never after a Problem with `retryable: false` or with no time budget left, with full jitter and a per-target budget of 10% of calls. A bulkhead of 32 per target refuses the next concurrent call with `OutboundUnavailable` and no network call; each call is held to its remaining budget minus 50 ms. `UpstreamError` gains `retryable`. New: `serviceTokens({ outbound, service, secret })` gets 60 s service-context tokens from edge-auth's `POST /v1/service-tokens` over the `edgeAuth` target with HTTP Basic, cached per audience and tenant until 5 s before expiry.
+
 ## 0.1.6
 
 ### Patch Changes

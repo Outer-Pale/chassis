@@ -1,5 +1,16 @@
 # @outer-pale/chassis-http
 
+## 0.1.7
+
+### Patch Changes
+
+- 42eeb80: Routes now enforce their declared `callers` (a person's token on a `service` route, or a service token on a `person` route, gets 403 `forbidden`). A service caller is a token whose `sub` equals `client_id` and is `svc:<name>`. `acceptsOnBehalfOf` is refused at start-up outside the `permissions` service. On a route that declares it, a service caller's top-level `onBehalfOf` (a person UUID) is removed from the body and set on the request under `Symbol.for("chassis.onBehalfOf")` as `{ id, via }`; `request.caller` is never rewritten. `onBehalfOf` anywhere else gets 400. New exports: `isServiceCaller`, `ON_BEHALF_OF` (OUT-198).
+- Updated dependencies [a3f584a]
+- Updated dependencies [11fb0cf]
+- Updated dependencies [08c53cf]
+  - @outer-pale/chassis-core@0.1.7
+  - @outer-pale/chassis-db@0.1.7
+
 ## 0.1.6
 
 ### Patch Changes
