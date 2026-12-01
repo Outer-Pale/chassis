@@ -5,12 +5,18 @@
 ```ts
 
 import { ChassisLogger } from '@outer-pale/chassis-core';
+import type { FastifyError } from 'fastify';
 import { FastifyInstance } from 'fastify';
 import type { FastifyReply } from 'fastify';
 import type { FastifyRequest } from 'fastify';
 import { Lifecycle } from '@outer-pale/chassis-core';
 import type { RouteMeta } from '@outer-pale/chassis-core';
+import { Static } from 'typebox';
 import type { TSchema } from 'typebox';
+import Type from 'typebox';
+
+// @public
+export function chassisErrorHandler(logger: ChassisLogger): (error: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => FastifyReply;
 
 // @public
 export function checkRoutes(routes: readonly RouteDeclaration[]): string[];
@@ -38,10 +44,61 @@ export interface HttpOptions {
 }
 
 // @public
+export function installErrorHandler(app: FastifyInstance, logger: ChassisLogger): void;
+
+// @public
 export const KEEP_ALIVE_TIMEOUT_MS = 65000;
 
 // @public
 export const MAX_TIMEOUT_MS = 18000;
+
+// @public
+export const Problem: Type.TObject<{
+    type: Type.TString;
+    title: Type.TString;
+    status: Type.TInteger;
+    detail: Type.TOptional<Type.TString>;
+    instance: Type.TOptional<Type.TString>;
+    code: Type.TString;
+    retryable: Type.TBoolean;
+    errors: Type.TOptional<Type.TArray<Type.TObject<{
+        pointer: Type.TString;
+        detail: Type.TString;
+    }>>>;
+}>;
+
+// @public (undocumented)
+export type Problem = Static<typeof Problem>;
+
+// @public
+export function problem(code: string, status: number, init?: ProblemInit): Problem;
+
+// @public
+export const PROBLEM_TYPE_BASE = "https://outer-pale.github.io/set-piece-project/problems/";
+
+// @public
+export class ProblemException extends Error {
+    constructor(body: Problem);
+    // (undocumented)
+    readonly problem: Problem;
+}
+
+// @public (undocumented)
+export interface ProblemInit {
+    // (undocumented)
+    detail?: string;
+    // (undocumented)
+    errors?: readonly {
+        pointer: string;
+        detail: string;
+    }[];
+    // (undocumented)
+    instance?: string;
+    // (undocumented)
+    retryable?: boolean;
+    // (undocumented)
+    title?: string;
+}
 
 // @public
 export function registerHealth(app: FastifyInstance, lifecycle: Lifecycle): void;
