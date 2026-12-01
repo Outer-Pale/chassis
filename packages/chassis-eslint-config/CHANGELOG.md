@@ -1,5 +1,11 @@
 # @outer-pale/chassis-eslint-config
 
+## 0.1.6
+
+### Patch Changes
+
+- 812227f: `chassis-events` depends on `@platformatic/kafka` 2.19.0 (exact) and has a test script; the shared lint config fails on `@platformatic/kafka`, `kafkajs` and `node-rdkafka` imports, so only `chassis-events` talks to Kafka (E7-C-12).
+
 ## 0.1.5
 
 No changes in this release.

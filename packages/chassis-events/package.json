@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-events",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Chassis events: outbox, inbox and consumers.",
   "type": "module",
   "license": "UNLICENSED",

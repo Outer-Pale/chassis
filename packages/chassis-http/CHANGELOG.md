@@ -1,5 +1,19 @@
 # @outer-pale/chassis-http
 
+## 0.1.6
+
+### Patch Changes
+
+- 6408411: chassis-core: `addReadinessCheck(name, check, { informational: true })`; `readinessChecks()` entries carry `informational`. chassis-http: `/readyz` lists a failing informational check under `informational` and never answers 503 for it. chassis-events: `startEvents` connects as `svc-<service>` with the password read from `/run/secrets/chassis/kafka-password`, starts each subscription (retrying while Kafka is down), reports Kafka as an informational readiness check, and stops the consumers on drain; the consumer's span for each record continues the producer's trace from `ce_traceparent`.
+- Updated dependencies [0dc0831]
+- Updated dependencies [9b20eff]
+- Updated dependencies [6184f54]
+- Updated dependencies [acb6fbf]
+- Updated dependencies [e35e90e]
+- Updated dependencies [6408411]
+  - @outer-pale/chassis-db@0.1.6
+  - @outer-pale/chassis-core@0.1.6
+
 ## 0.1.5
 
 ### Patch Changes

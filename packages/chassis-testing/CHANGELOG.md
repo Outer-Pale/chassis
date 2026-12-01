@@ -1,5 +1,15 @@
 # @outer-pale/chassis-testing
 
+## 0.1.6
+
+### Patch Changes
+
+- 0dc0831: chassis-db: migration 0002_events.sql adds chassis_outbox, chassis_heartbeat, chassis_inbox, chassis_parked and chassis_delivery, the chassis_outbox_pub publication, the `<db>_cdc` grants and the app-role revokes. chassis-testing: `startTestPostgres({ logical })`, a `<db>_cdc` role per service, and the five tables in the tenancy global list.
+- f25678b: chassis-testing: `schemaGates({ dir, baseRef })` fails an edited published schema revision (against the merge-base tree in git), a breaking new revision (compared with every earlier revision of the type, by `compareRevisions`), an unknown keyword, a revision gap and a misnamed file.
+- ae7fea6: `chassis-events` gains `events(...)` and `defineEvent`: a `db.tx` extension that adds `trx.publish(result, type, payload)`, which writes one outbox row with the topic, version, tenant, actor, correlation, cause and trace set by the chassis, refuses undeclared types and invalid payloads before any insert, takes consecutive versions for several events per change, and fails a transaction that changes without publishing (A-6). `chassis-testing` gains `readOutbox` and `assertOutbox` (E7-W-1, E7-W-5 to E7-W-9, E7-W-12, E7-C-16).
+- e8ff51b: `chassis-events` gains `subscribe(...)`: one serial consumer per subscriber on `@platformatic/kafka` with autocommit off. Each record has its delivery count written in its own transaction, then runs in `db.tx` with the record's tenant and a message context, skips a record already in `chassis_inbox`, writes its inbox row and clears its delivery row in the handler's transaction, and only then commits the Kafka offset. A failing record is retried in place and nothing after it is read (the client has no seek or per-partition pause). `chassis-testing` gains `startTestKafka()` (`apache/kafka:4.4.0` as a `GenericContainer`).
+- 56a6a07: `conformance()` gains an `events` option that adds five checks: `events: chassis tables match the design`, `events: app role cannot rewrite the outbox`, `events: undeclared type refused at write`, `events: envelope from the caller` and `events: change without event fails commit`. The service passes three probe functions (`create`, `writeUndeclared`, `changeWithoutEvent`), so chassis-testing still imports neither chassis-db nor chassis-events. Services without the option are unaffected (D-32, E7-C-16).
+
 ## 0.1.5
 
 No changes in this release.
