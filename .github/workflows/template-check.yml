@@ -1,8 +1,9 @@
 name: template-check
 
-# Proves the service template (spec REQ-3.2, REQ-3.3, REQ-3.17): a copy of it, in a scratch workspace that
-# installs the published chassis packages, passes its own checks, builds into an image that starts healthy on
-# Node 26 in the distroless base image, and holds nothing but the files design-checkpoint 3.4 lists.
+# Proves the service template (spec REQ-3.2, REQ-3.3, REQ-3.17, E06 TP-1, DB-5): a copy of it, in a scratch workspace that
+# installs the published chassis packages, passes its own checks (the database tests run on Postgres 18 in Docker),
+# builds into an image that migrates and starts healthy on Node 26 in the distroless base image, holds nothing but the
+# files design-checkpoint 3.4 lists, and keeps its committed Kysely types equal to what the migrations generate.
 # The scratch workspace is a root of its own, so it needs a read token for the chassis packages (GITHUB_TOKEN).
 
 on:
@@ -11,11 +12,13 @@ on:
     paths:
       - template/**
       - .github/workflows/template-check.yml
+      - .github/scripts/scratch-workspace.sh
   push:
     branches: [main]
     paths:
       - template/**
       - .github/workflows/template-check.yml
+      - .github/scripts/scratch-workspace.sh
 
 permissions:
   contents: read
@@ -28,8 +31,8 @@ jobs:
       packages: read
     env:
       COPIER_VERSION: 9.19.1
-      # The chassis packages the scratch workspace installs. 0.1.2 carries conformance() (plan 02-14).
-      CHASSIS_VERSION: 0.1.2
+      # The chassis packages the scratch workspace installs. 0.1.5 carries chassis-db, the tenancy conformance checks and the TxContext fix (plans 03-18, 03-19).
+      CHASSIS_VERSION: 0.1.5
       NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,71 +62,52 @@ jobs:
           ./services/probe/Dockerfile
           ./services/probe/config/config.yaml
           ./services/probe/eslint.config.js
+          ./services/probe/migrations/0001_init.sql
           ./services/probe/package.json
           ./services/probe/src/config.ts
+          ./services/probe/src/db-types.ts
+          ./services/probe/src/db.ts
           ./services/probe/src/main.ts
           ./services/probe/src/routes/example.ts
           ./services/probe/src/routes/index.ts
           ./services/probe/test/conformance.test.ts
           ./services/probe/test/example.test.ts
+          ./services/probe/test/migrations.test.ts
           ./services/probe/tsconfig.json
           LIST
           diff "$RUNNER_TEMP/expected.txt" "$RUNNER_TEMP/actual.txt"
           grep -q '"name": "@outer-pale/probe-contract"' contracts/probe/package.json
           grep -q 'mount=type=secret,id=npm' services/probe/Dockerfile
+          grep -c 'tenant_id text not null' services/probe/migrations/0001_init.sql | grep -qx 1
+          jq -e '.database.poolMax == 10' contracts/probe/declarations.json
           # The last FROM, the base the service runs on, is pinned by digest.
           grep -E '^FROM ' services/probe/Dockerfile | tail -n 1 | grep -Eq '@sha256:[0-9a-f]{64}$'
 
       - name: Make the scratch directory a pnpm workspace and install from the registry
         run: |
           set -euo pipefail
+          .github/scripts/scratch-workspace.sh "$WS"
           cd "$WS"
-          cat > package.json <<'JSON'
-          {"name":"scratch","private":true,"version":"0.0.0","type":"module","packageManager":"pnpm@12.25.1"}
-          JSON
-          cat > pnpm-workspace.yaml <<YAML
-          packages:
-            - services/*
-            - contracts/*
-          minimumReleaseAge: 4320
-          minimumReleaseAgeExclude:
-            - "@outer-pale/*"
-          trustPolicy: no-downgrade
-          trustPolicyExclude:
-            - "@outer-pale/*"
-          engineStrict: true
-          strictDepBuilds: true
-          allowBuilds:
-            protobufjs: true
-          catalog:
-            "@outer-pale/chassis-core": $CHASSIS_VERSION
-            "@outer-pale/chassis-http": $CHASSIS_VERSION
-            "@outer-pale/chassis-testing": $CHASSIS_VERSION
-            "@outer-pale/chassis-tsconfig": $CHASSIS_VERSION
-            "@outer-pale/chassis-eslint-config": $CHASSIS_VERSION
-            "@types/node": ^26.0.0
-            eslint: ^10.16.0
-            typebox: ^1.4.7
-            typescript: ^5.9.0
-            vitest: ^5.1.2
-          YAML
-          printf '@outer-pale:registry=https://npm.pkg.github.com\nengine-strict=true\n' > .npmrc
-          printf '**/node_modules\n.git\n' > .dockerignore
           printf '//npm.pkg.github.com/:_authToken=%s\n' "$NPM_TOKEN" > "$RUNNER_TEMP/npmrc"
           NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" pnpm install
           rm -f "$RUNNER_TEMP/npmrc"
 
-      - name: The generated service's own checks pass
+      - name: The generated service's own checks pass, database tests included
         run: |
           set -euo pipefail
           cd "$WS"
           pnpm --filter probe check
+          # The copy's tests start Postgres 18 in Docker themselves (Testcontainers).
           pnpm --filter probe test --reporter=verbose 2>&1 | tee "$RUNNER_TEMP/test.log"
-          # The example route answers 200 with a minted token, and the six conformance checks ran and passed.
-          grep -F 'GET /v1/examples/42 returns 200' "$RUNNER_TEMP/test.log"
-          for name in 'identity: forged header ignored' 'identity: ID token refused' 'identity: wrong aud refused' \
-                      'identity: HS256 refused' 'problem: shape' 'deadline: 504'; do
-            grep -F "$name" "$RUNNER_TEMP/test.log" | grep -qF '✓' || { echo "::error::conformance check not passing: $name"; exit 1; }
+          for name in 'POST /v1/examples without a key is 400' 'POST with a key is 201' 'PATCH: no If-Match is 428' \
+                      'two concurrent PATCHes at the same version' "GET of another tenant's row is 404" \
+                      'migration gates (MG-4)' \
+                      'identity: forged header ignored' 'identity: ID token refused' 'identity: wrong aud refused' \
+                      'identity: HS256 refused' 'problem: shape' 'deadline: 504' \
+                      'tenancy: tenant first and RLS on' 'tenancy: app role not owner' 'tenancy: forgetful query sees one tenant' \
+                      "tenancy: another tenant's row is 404" 'etag: read sends ETag' 'etag: If-Match 428 and 412' \
+                      'routes: create and change declare idempotency'; do
+            grep -F "$name" "$RUNNER_TEMP/test.log" | grep -qF '✓' || { echo "::error::check not passing: $name"; exit 1; }
           done
 
       - name: The declarations the service exports match the committed ones (the chassis version aside)
@@ -153,11 +137,52 @@ jobs:
             '["CMD","/nodejs/bin/node","/app/node_modules/@outer-pale/chassis-core/bin/health.js"]'
           test "$(docker inspect probe:check --format '{{.Config.User}}')" = nonroot
 
+      - name: The image ships the migrations
+        run: |
+          set -euo pipefail
+          docker create --name probe-files probe:check >/dev/null
+          trap 'docker rm -f probe-files >/dev/null' EXIT
+          docker cp probe-files:/app/migrations/0001_init.sql - | grep -q 'create table examples'
+
+      - name: Postgres 18 with the service's roles, as the platform's init makes them
+        run: |
+          set -euo pipefail
+          docker network create tc
+          docker run -d --name pg --network tc -e POSTGRES_PASSWORD=test-password postgres:18
+          for _ in $(seq 1 30); do
+            if docker exec pg psql -U postgres -tAc 'select 1' >/dev/null 2>&1 && [ "$(docker logs pg 2>&1 | grep -c 'ready to accept connections')" -ge 2 ]; then break; fi
+            sleep 2
+          done
+          docker exec -i pg psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          create role probe_owner login password 'test-password';
+          create role probe_app login password 'test-password';
+          create database probe owner probe_owner;
+          revoke all on database probe from public;
+          grant connect on database probe to probe_app;
+          SQL
+          docker exec -i pg psql -U postgres -d probe -v ON_ERROR_STOP=1 <<'SQL'
+          revoke all on schema public from public;
+          grant usage on schema public to probe_app, probe_owner;
+          alter default privileges for role probe_owner in schema public grant select, insert, update, delete on tables to probe_app;
+          alter default privileges for role probe_owner in schema public grant usage, select on sequences to probe_app;
+          SQL
+          # The password is a file with no trailing newline, mounted where the chassis reads it.
+          mkdir -p "$RUNNER_TEMP/secrets"
+          printf 'test-password' > "$RUNNER_TEMP/secrets/db-password"
+          chmod 0644 "$RUNNER_TEMP/secrets/db-password"
+
+      - name: The migrate container applies the migrations
+        run: |
+          set -euo pipefail
+          docker run --rm --network tc -e DB__HOST=pg -v "$RUNNER_TEMP/secrets/db-password:/run/secrets/chassis/db-password:ro" probe:check \
+            --import @outer-pale/chassis-core/register /app/node_modules/@outer-pale/chassis-core/bin/chassis.js migrate --service /app/src/main.ts --dir /app
+          docker exec pg psql -U postgres -d probe -tAc "select count(*) from pgmigrations" | grep -qx 1
+
       - name: The container starts healthy on Node 26 and has no shell
         run: |
           set -euo pipefail
-          docker run -d --name probe probe:check
-          trap 'docker logs probe || true; docker rm -f probe >/dev/null' EXIT
+          docker run -d --name probe --network tc -e DB__HOST=pg -v "$RUNNER_TEMP/secrets/db-password:/run/secrets/chassis/db-password:ro" probe:check
+          trap 'docker logs probe || true; docker rm -f probe pg >/dev/null' EXIT
           for _ in $(seq 1 40); do
             status=$(docker inspect probe --format '{{.State.Health.Status}}')
             echo "health: $status"
@@ -170,3 +195,64 @@ jobs:
             echo "::error::a shell ran in the container"; exit 1
           fi
           echo "no shell in the container: ok"
+
+  kysely-types:
+    # DB-5: the committed src/db-types.ts is what kysely-codegen makes of the migrated schema; any difference fails.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      COPIER_VERSION: 9.19.1
+      CHASSIS_VERSION: 0.1.5
+      NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - name: Copy the template and install it from the registry
+        run: |
+          set -euo pipefail
+          ws="$RUNNER_TEMP/ws"
+          pipx run --spec "copier==$COPIER_VERSION" copier copy --defaults --data name=probe --data target=platform template "$ws"
+          echo "WS=$ws" >> "$GITHUB_ENV"
+          .github/scripts/scratch-workspace.sh "$ws"
+          cd "$ws"
+          printf '//npm.pkg.github.com/:_authToken=%s\n' "$NPM_TOKEN" > "$RUNNER_TEMP/npmrc"
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" pnpm install
+          rm -f "$RUNNER_TEMP/npmrc"
+
+      - name: Migrate a Postgres 18 and regenerate the Kysely types
+        run: |
+          set -euo pipefail
+          export PGPASSWORD=test-password
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "create role probe_owner login password 'test-password'" \
+            -c "create role probe_app login password 'test-password'"
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "create database probe owner probe_owner"
+          psql -h localhost -U postgres -d probe -v ON_ERROR_STOP=1 -c "grant usage on schema public to probe_owner, probe_app" \
+            -c "alter default privileges for role probe_owner in schema public grant select, insert, update, delete on tables to probe_app"
+          sudo mkdir -p /run/secrets/chassis
+          printf 'test-password' | sudo tee /run/secrets/chassis/db-password >/dev/null
+          cd "$WS/services/probe"
+          DB__HOST=localhost pnpm exec chassis migrate
+          DATABASE_URL=postgres://probe_owner:test-password@localhost:5432/probe pnpm exec kysely-codegen \
+            --dialect postgres --include-pattern public.examples --out-file "$RUNNER_TEMP/db-types.ts"
+          if ! diff -u src/db-types.ts "$RUNNER_TEMP/db-types.ts"; then
+            echo "::error::kysely-types: src/db-types.ts differs from what the migrations generate (run pnpm db:types)"
+            exit 1
+          fi
+          echo "kysely-types: src/db-types.ts matches the migrated schema"

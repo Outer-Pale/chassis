@@ -1,5 +1,5 @@
 import type { RouteDeclaration } from "@outer-pale/chassis-http";
-import { example } from "./example.ts";
+import { changeExample, createExample, listExamples, readExample } from "./example.ts";
 
 /** Every route of the service. `chassis openapi export --routes src/routes/index.ts` reads this list. */
-export const routes: RouteDeclaration[] = [example];
+export const routes: RouteDeclaration[] = [listExamples, readExample, createExample, changeExample];

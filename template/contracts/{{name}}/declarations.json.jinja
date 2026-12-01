@@ -1,5 +1,8 @@
 {
   "calls": [],
+  "database": {
+    "poolMax": 10
+  },
   "http": {
     "port": 8080,
     "routes": [
@@ -8,6 +11,33 @@
         "callers": "person",
         "idempotent": true,
         "method": "GET",
+        "path": "/v1/examples",
+        "public": false,
+        "timeoutMs": 15000
+      },
+      {
+        "auth": "internal",
+        "callers": "person",
+        "idempotent": true,
+        "method": "GET",
+        "path": "/v1/examples/{id}",
+        "public": false,
+        "timeoutMs": 15000
+      },
+      {
+        "auth": "internal",
+        "callers": "person",
+        "idempotent": true,
+        "method": "POST",
+        "path": "/v1/examples",
+        "public": false,
+        "timeoutMs": 15000
+      },
+      {
+        "auth": "internal",
+        "callers": "person",
+        "idempotent": true,
+        "method": "PATCH",
         "path": "/v1/examples/{id}",
         "public": false,
         "timeoutMs": 15000
@@ -17,7 +47,7 @@
   "schemaVersion": 1,
   "secrets": [],
   "service": {
-    "chassisVersion": "0.1.2",
+    "chassisVersion": "0.1.5",
     "name": "{{ name }}"
   },
   "uses": []

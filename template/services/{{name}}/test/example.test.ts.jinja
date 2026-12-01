@@ -1,38 +1,103 @@
+import { fileURLToPath } from "node:url";
 import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
+import { createIdempotencyStore, migrate, type Db } from "@outer-pale/chassis-db";
 import { http } from "@outer-pale/chassis-http";
-import { mintInternalToken, startTestJwks, TEST_ISSUER, type TestJwks } from "@outer-pale/chassis-testing";
+import { mintInternalToken, startTestJwks, startTestPostgres, TEST_ISSUER, type TestJwks, type TestPostgres } from "@outer-pale/chassis-testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DB } from "../src/db-types.ts";
+import { openDb } from "../src/db.ts";
 import { routes } from "../src/routes/index.ts";
 
-const TENANT = "22222222-2222-4222-8222-222222222222";
+const TENANT_A = "22222222-2222-4222-8222-222222222222";
+const TENANT_B = "33333333-3333-4333-8333-333333333333";
+const serviceDir = fileURLToPath(new URL("..", import.meta.url));
 
-describe("GET /v1/examples/{id}", () => {
+describe("examples", () => {
   let jwks: TestJwks;
+  let pg: TestPostgres;
+  let db: Db<DB>;
   let app: Awaited<ReturnType<typeof http>>;
+
+  const headers = async (tenant: string, extra: Record<string, string> = {}) => ({
+    "x-chassis-internal-token": await mintInternalToken({ aud: "{{ name }}", tenant }, { jwks }),
+    ...extra,
+  });
+  const create = async (tenant: string, name: string, key = `key-${name}-0123456789`) =>
+    app.inject({ method: "POST", url: "/v1/examples", headers: await headers(tenant, { "idempotency-key": key }), payload: { name } });
 
   beforeAll(async () => {
     jwks = await startTestJwks();
+    pg = await startTestPostgres({ services: ["{{ name }}"] });
+    const settings = { host: pg.host, port: pg.port, poolMax: 5, connectTimeoutMs: 5000, idleInTransactionTimeoutMs: 20000, defaultStatementTimeoutMs: 10000 };
+    await migrate({ service: "{{ name }}", settings, password: pg.password, serviceDir });
+    db = openDb({ service: "{{ name }}", settings, password: pg.password });
     app = await http({
       routes,
       logger: createChassisLogger({ service: "{{ name }}", write: () => undefined }),
       auth: { audience: "{{ name }}", issuer: TEST_ISSUER, jwksUrl: jwks.url },
       lifecycle: createLifecycle(),
+      db: createIdempotencyStore(db),
     });
-  });
+  }, 180_000);
   afterAll(async () => {
-    await app.close();
-    await jwks.close();
+    await app?.close();
+    await db?.destroy();
+    await jwks?.close();
+    await pg?.stop();
+  }, 60_000);
+
+  it("POST /v1/examples without a key is 400 idempotency-key-required", async () => {
+    const res = await app.inject({ method: "POST", url: "/v1/examples", headers: await headers(TENANT_A), payload: { name: "no key" } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: "idempotency-key-required" });
   });
 
-  it("GET /v1/examples/42 returns 200 with the id and the caller's tenant", async () => {
-    const token = await mintInternalToken({ aud: "{{ name }}", tenant: TENANT }, { jwks });
-    const res = await app.inject({ method: "GET", url: "/v1/examples/42", headers: { "x-chassis-internal-token": token } });
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ id: "42", tenant: TENANT });
+  it("POST with a key is 201 with Location and ETag 1, and the same retry replays it", async () => {
+    const first = await create(TENANT_A, "first");
+    expect(first.statusCode).toBe(201);
+    expect(first.headers["etag"]).toBe('"1"');
+    const body = first.json() as { id: string; name: string; version: number };
+    expect(first.headers["location"]).toBe(`/v1/examples/${body.id}`);
+    const again = await create(TENANT_A, "first");
+    expect(again.statusCode).toBe(201);
+    expect(again.json()).toEqual(body);
+    expect(again.headers["location"]).toBe(first.headers["location"]);
+    // Only one row was made.
+    const list = await app.inject({ method: "GET", url: "/v1/examples", headers: await headers(TENANT_A) });
+    expect((list.json() as { name: string }[]).filter((r) => r.name === "first")).toHaveLength(1);
+  });
+
+  it("PATCH: no If-Match is 428, a stale one is 412, the current one is 200 with the next ETag", async () => {
+    const { id } = (await create(TENANT_A, "patched")).json() as { id: string };
+    const url = `/v1/examples/${id}`;
+    const patch = async (extra: Record<string, string>) => app.inject({ method: "PATCH", url, headers: await headers(TENANT_A, extra), payload: { name: "renamed" } });
+    expect((await patch({})).statusCode).toBe(428);
+    expect((await patch({ "if-match": '"0"' })).statusCode).toBe(412);
+    const ok = await patch({ "if-match": '"1"' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.headers["etag"]).toBe('"2"');
+    expect(ok.json()).toEqual({ id, name: "renamed", version: 2 });
+  });
+
+  it("two concurrent PATCHes at the same version: one 200 and one 412", async () => {
+    const { id } = (await create(TENANT_A, "race")).json() as { id: string };
+    const patch = async (name: string) =>
+      app.inject({ method: "PATCH", url: `/v1/examples/${id}`, headers: await headers(TENANT_A, { "if-match": '"1"' }), payload: { name } });
+    const codes = (await Promise.all([patch("a"), patch("b")])).map((r) => r.statusCode).sort();
+    expect(codes).toEqual([200, 412]);
+  });
+
+  it("GET of another tenant's row is 404, and its own row is 200 with an ETag", async () => {
+    const { id } = (await create(TENANT_B, "theirs")).json() as { id: string };
+    const other = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await headers(TENANT_A) });
+    expect(other.statusCode).toBe(404);
+    const own = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await headers(TENANT_B) });
+    expect(own.statusCode).toBe(200);
+    expect(own.headers["etag"]).toBe('"1"');
   });
 
   it("without a token it is refused", async () => {
-    const res = await app.inject({ method: "GET", url: "/v1/examples/42" });
+    const res = await app.inject({ method: "GET", url: "/v1/examples" });
     expect(res.statusCode).toBe(401);
   });
 });

@@ -1,18 +1,55 @@
+import { fileURLToPath } from "node:url";
 import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
+import { createIdempotencyStore, migrate, type Db } from "@outer-pale/chassis-db";
 import { http } from "@outer-pale/chassis-http";
-import { conformance, TEST_ISSUER } from "@outer-pale/chassis-testing";
+import { conformance, TEST_ISSUER, type ConformanceConnection } from "@outer-pale/chassis-testing";
+import type { DB } from "../src/db-types.ts";
+import { openDb } from "../src/db.ts";
 import { routes } from "../src/routes/index.ts";
+
+const serviceDir = fileURLToPath(new URL("..", import.meta.url));
+const chassisMigrationsDir = fileURLToPath(new URL("../node_modules/@outer-pale/chassis-db/migrations", import.meta.url));
+const settings = (c: ConformanceConnection) => ({ host: c.host, port: c.port, poolMax: 2, connectTimeoutMs: 5000, idleInTransactionTimeoutMs: 20000, defaultStatementTimeoutMs: 10000 });
+
+let db: Db<DB> | undefined;
 
 conformance(
   {
     name: "{{ name }}",
-    build: (jwks) =>
-      http({
+    routes,
+    build: async (jwks, conn) => {
+      if (conn === undefined) throw new Error("the conformance suite gave no database connection");
+      db = openDb({ service: "{{ name }}", settings: settings(conn), password: conn.password });
+      const app = await http({
         routes,
         logger: createChassisLogger({ service: "{{ name }}", write: () => undefined }),
         auth: { audience: "{{ name }}", issuer: TEST_ISSUER, jwksUrl: jwks.url },
         lifecycle: createLifecycle(),
-      }),
+        db: createIdempotencyStore(db),
+      });
+      return {
+        inject: (options) => app.inject(options as never) as never,
+        close: async () => {
+          await app.close();
+          await db?.destroy();
+        },
+      };
+    },
   },
-  { routes: [{ method: "GET", url: "/v1/examples/42" }] },
+  {
+    routes: [{ method: "GET", url: "/v1/examples" }],
+    database: {
+      migrationsDir: `${serviceDir}migrations`,
+      chassisMigrationsDir,
+      // The suite calls this once, as the service's owner role, on its own Postgres.
+      migrate: (owner) => migrate({ service: "{{ name }}", settings: settings(owner), password: owner.password, serviceDir }),
+    },
+    aggregate: {
+      table: "examples",
+      columns: { name: "seeded" },
+      read: { method: "GET", url: "/v1/examples/{id}" },
+      change: { method: "PATCH", url: "/v1/examples/{id}", payload: { name: "renamed" } },
+      create: { method: "POST", url: "/v1/examples", payload: { name: "created" } },
+    },
+  },
 );
