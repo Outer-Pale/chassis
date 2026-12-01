@@ -160,3 +160,48 @@ describe("sample-peer (PG-2)", () => {
     expect(who.rows[0]).toEqual({ current_user: "sample_peer_app", current_database: "sample_peer" });
   });
 });
+
+describe("trx.afterCommit (ID-7 mechanics)", () => {
+  it("runs once after commit and before db.tx resolves", async () => {
+    const db = open("sample");
+    const order: string[] = [];
+    const r = await db.tx(ctx(randomUUID()), async (trx) => {
+      trx.afterCommit(() => {
+        order.push("after");
+      });
+      order.push("body");
+      return "done";
+    });
+    order.push("resolved");
+    expect(r).toBe("done");
+    expect(order).toEqual(["body", "after", "resolved"]);
+  });
+
+  it("runs after the commit is visible to another connection", async () => {
+    const db = open("sample");
+    const t = randomUUID();
+    await pg.admin("create table if not exists after_probe (tenant_id text not null, n int not null); grant select, insert on after_probe to sample_app", "sample");
+    let seen = "";
+    await db.tx(ctx(t), async (trx) => {
+      await trx.insertInto("after_probe" as never).values({ tenant_id: t, n: 1 } as never).execute();
+      trx.afterCommit(async () => {
+        seen = await pg.admin(`select count(*) from after_probe where tenant_id = '${t}'`, "sample");
+      });
+    });
+    expect(seen).toBe("1");
+  });
+
+  it("never runs when the transaction rolls back", async () => {
+    const db = open("sample");
+    let ran = false;
+    await expect(
+      db.tx(ctx(randomUUID()), async (trx) => {
+        trx.afterCommit(() => {
+          ran = true;
+        });
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(ran).toBe(false);
+  });
+});
