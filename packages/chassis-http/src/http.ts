@@ -63,7 +63,7 @@ function validatorFor(schema: TSchema): ReturnType<typeof Compile> {
  * service becomes ready when it listens. Throws {@link RouteError} when a route is refused.
  */
 export async function http(options: HttpOptions): Promise<FastifyInstance> {
-  const errors = checkRoutes(options.routes);
+  const errors = checkRoutes(options.routes, options.auth.audience);
   if (errors.length > 0) throw new RouteError(errors);
   const state = options.lifecycle ?? sharedLifecycle;
   const requestTimeout = Math.max(DEFAULT_TIMEOUT_MS, ...options.routes.map((r) => r.timeoutMs ?? 0));
@@ -142,6 +142,8 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
   app.addHook("onRequest", async (request, reply) => {
     const path = request.url.split("?")[0] ?? "";
     if (HEALTH_PATHS.includes(path) || request.is404) return;
+    // The one route kind with no token: edge-auth's own routes, refused in every other service (REQ-5.5).
+    if ((request.routeOptions.config as { auth?: string } | undefined)?.auth === "none-internal") return;
     await verifyToken(request, reply);
   });
 
@@ -155,7 +157,7 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
       url: fastifyPath(r.path),
       schema: { ...r.schema },
       bodyLimit: r.bodyLimit ?? 1_048_576,
-      config: { timeoutMs: r.timeoutMs ?? DEFAULT_TIMEOUT_MS } as Record<string, unknown>,
+      config: { timeoutMs: r.timeoutMs ?? DEFAULT_TIMEOUT_MS, auth: r.auth } as Record<string, unknown>,
       handler: r.handler,
     });
   }
