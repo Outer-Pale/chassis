@@ -1,8 +1,27 @@
 import { sql } from "kysely";
 import type { Kysely, Transaction } from "kysely";
+import type { Aggregate } from "./aggregate.js";
+import { runChange, runDelete } from "./change.js";
+import type { ChangeOptions, ChangeResult, ChangeState, DeleteResult } from "./change.js";
+
+/** What `db.tx` adds to the Kysely transaction: versioned changes and after-commit work. */
+export interface TrxExtras {
+  /** Set columns on one row at version `version` and move it to `version + 1`, in one statement. 412 on a stale version, 404 on no such row. */
+  change(
+    agg: Aggregate,
+    id: string,
+    version: number,
+    fn: () => Record<string, unknown> | Promise<Record<string, unknown>>,
+    options?: ChangeOptions,
+  ): Promise<ChangeResult>;
+  /** Delete one row at version `version`. A delete is a change: the result reports `version + 1`. */
+  delete(agg: Aggregate, id: string, version: number, options?: ChangeOptions): Promise<DeleteResult>;
+  /** Run `fn` after this transaction commits and before `db.tx` resolves. Never runs on rollback. */
+  afterCommit(fn: () => void | Promise<void>): void;
+}
 
 /** The transaction handle `db.tx` passes to its callback. */
-export type Trx<DB = unknown> = Transaction<DB>;
+export type Trx<DB = unknown> = Transaction<DB> & TrxExtras;
 
 /**
  * What `db.tx` reads from the request, structurally (this package does not import chassis-http): the verified
@@ -31,10 +50,23 @@ export function makeTx<DB>(kysely: Kysely<DB>, defaultTimeoutMs: number): TxFn<D
     if (typeof tenant !== "string" || tenant === "") throw new NoTenantError();
     const deadline = ctx[DEADLINE];
     const remaining = typeof deadline === "number" ? Math.max(1, Math.floor(deadline - Date.now())) : defaultTimeoutMs;
-    return kysely.transaction().execute(async (trx) => {
+    const after: (() => void | Promise<void>)[] = [];
+    const result = await kysely.transaction().execute(async (trx) => {
       // Both settings are transaction-local (is_local = true) and both values are bound parameters.
       await sql`select set_config('chassis.tenant_id', ${tenant}, true), set_config('statement_timeout', ${String(remaining)}, true)`.execute(trx);
-      return fn(trx);
+      const state: ChangeState = { claimed: undefined };
+      // Methods are attached to the Kysely transaction, which stays the object the caller queries with.
+      const extras: TrxExtras = {
+        change: (agg, id, version, f, options) => runChange(trx as Kysely<any>, state, agg, id, version, f, options),
+        delete: (agg, id, version, options) => runDelete(trx as Kysely<any>, state, agg, id, version, options),
+        afterCommit: (f) => {
+          after.push(f);
+        },
+      };
+      return fn(Object.assign(trx, extras) as Trx<DB>);
     });
+    // The transaction has committed here; a rollback threw above and never reaches this loop.
+    for (const f of after) await f();
+    return result;
   };
 }

@@ -10,6 +10,28 @@ import type { Transaction } from 'kysely';
 import { Type } from 'typebox';
 
 // @public
+export type Aggregate = Readonly<AggregateSpec>;
+
+// @public
+export interface AggregateSpec {
+    readonly table: string;
+    readonly type: string;
+}
+
+// @public
+export interface ChangeOptions {
+    readonly reason?: string;
+}
+
+// @public
+export interface ChangeResult {
+    // (undocumented)
+    readonly row: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly version: number;
+}
+
+// @public
 export function createDb<DB = unknown>(opts: CreateDbOptions): Db<DB>;
 
 // @public
@@ -47,6 +69,15 @@ export const DbSettings: Type.TObject<{
 
 // @public (undocumented)
 export type DbSettings = Static<typeof DbSettings>;
+
+// @public
+export function defineAggregate(spec: AggregateSpec): Aggregate;
+
+// @public
+export interface DeleteResult {
+    // (undocumented)
+    readonly version: number;
+}
 
 // @public
 export function migrate(opts: MigrateOptions): Promise<MigrateResult>;
@@ -96,7 +127,37 @@ export class NoTenantError extends Error {
 }
 
 // @public
-export type Trx<DB = unknown> = Transaction<DB>;
+export class NotFoundError extends Error {
+    // (undocumented)
+    readonly [PROBLEM]: {
+        readonly status: 404;
+        readonly code: "not-found";
+    };
+    constructor(aggregate: string, id: string);
+    // (undocumented)
+    readonly aggregate: string;
+    // (undocumented)
+    readonly id: string;
+}
+
+// @public
+export class SecondAggregateError extends Error {
+    constructor(first: string, second: string);
+    // (undocumented)
+    readonly first: string;
+    // (undocumented)
+    readonly second: string;
+}
+
+// @public
+export type Trx<DB = unknown> = Transaction<DB> & TrxExtras;
+
+// @public
+export interface TrxExtras {
+    afterCommit(fn: () => void | Promise<void>): void;
+    change(agg: Aggregate, id: string, version: number, fn: () => Record<string, unknown> | Promise<Record<string, unknown>>, options?: ChangeOptions): Promise<ChangeResult>;
+    delete(agg: Aggregate, id: string, version: number, options?: ChangeOptions): Promise<DeleteResult>;
+}
 
 // @public
 export interface TxContext {
@@ -110,6 +171,23 @@ export interface TxContext {
 
 // @public (undocumented)
 export type TxFn<DB = unknown> = <T>(ctx: TxContext, fn: (trx: Trx<DB>) => Promise<T>) => Promise<T>;
+
+// @public
+export class VersionConflictError extends Error {
+    // (undocumented)
+    readonly [PROBLEM]: {
+        readonly status: 412;
+        readonly code: "precondition-failed";
+        readonly retryable: true;
+    };
+    constructor(aggregate: string, id: string, expected: number);
+    // (undocumented)
+    readonly aggregate: string;
+    // (undocumented)
+    readonly expected: number;
+    // (undocumented)
+    readonly id: string;
+}
 
 // (No @packageDocumentation comment for this package)
 
