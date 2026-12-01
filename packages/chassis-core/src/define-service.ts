@@ -17,6 +17,24 @@ export type RouteMeta = Omit<DeclarationsV1["http"]["routes"][number], "timeoutM
   timeoutMs?: number;
 };
 
+/** A JSON Schema document for one event, command or audit revision (D-14). */
+export type EventSchema = Readonly<Record<string, unknown>>;
+
+/** The `events` block as a service writes it: each type may carry its revision schema, which declarations.json omits. */
+export type EventsInput = Omit<EventsDeclaration, "types" | "commands" | "audits"> & {
+  types: readonly (EventsDeclaration["types"][number] & { schema?: EventSchema })[];
+  commands: readonly (EventsDeclaration["commands"][number] & { schema?: EventSchema })[];
+  audits: readonly (EventsDeclaration["audits"][number] & { schema?: EventSchema })[];
+};
+
+/** One revision schema ready to be written to `schemas/<type>/<rev>.json`. */
+export interface RevisionSchema {
+  type: string;
+  rev: number;
+  kind: "event" | "command" | "audit";
+  schema: EventSchema;
+}
+
 export interface DefineServiceOptions<S extends TObject> {
   /** The service name, written to every log line and the declarations. */
   name: string;
@@ -29,7 +47,7 @@ export interface DefineServiceOptions<S extends TObject> {
   /** The service has its own database; `poolMax` is its connection pool size (D-07). Omit for a service without one. */
   database?: { poolMax: number };
   /** The events this service publishes and receives (D-14). Omit for a service without events. */
-  events?: EventsDeclaration;
+  events?: EventsInput;
 }
 
 export interface StartedService<S extends TObject> {
@@ -44,6 +62,8 @@ export interface Service<S extends TObject> {
   readonly name: string;
   /** The declarations document this definition exports. Not yet validated. */
   declarations(): DeclarationsV1;
+  /** The revision schemas the events block carries; declarations() leaves them out. */
+  schemas(): RevisionSchema[];
   /**
    * Loads the configuration and checks the declared dependencies. Throws one
    * {@link ConfigError} listing every problem.
@@ -60,7 +80,7 @@ export interface Service<S extends TObject> {
 }
 
 /** What the command line needs from a definition. */
-export type ServiceDefinition = Pick<Service<TObject>, "name" | "declarations" | "describe">;
+export type ServiceDefinition = Pick<Service<TObject>, "name" | "declarations" | "schemas" | "describe">;
 
 /** Set by `chassis declarations export` to take the definition without starting it. */
 export const CAPTURE = Symbol.for("chassis.declarations.capture");
@@ -71,6 +91,13 @@ export class CaptureStop extends Error {
     super("start() skipped: the definition is being captured");
     this.name = "CaptureStop";
   }
+}
+
+/** The events block without the revision schemas (they are written to their own files). */
+function withoutSchemas(events: EventsInput): EventsDeclaration {
+  const strip = <T extends { schema?: EventSchema }>(items: readonly T[]) =>
+    items.map(({ schema: _schema, ...rest }) => structuredClone(rest));
+  return { ...structuredClone({ ...events, types: [], commands: [], audits: [] }), types: strip(events.types), commands: strip(events.commands), audits: strip(events.audits) };
 }
 
 /** The whole bootstrap of a service is one call to this (REQ-3.1). */
@@ -128,8 +155,15 @@ export function defineService<S extends TObject>(options: DefineServiceOptions<S
         secrets: [...(options.config.secrets ?? [])],
         calls: [],
         ...(options.database === undefined ? {} : { database: { poolMax: options.database.poolMax } }),
-        ...(options.events === undefined ? {} : { events: structuredClone(options.events) }),
+        ...(options.events === undefined ? {} : { events: withoutSchemas(options.events) }),
       };
+    },
+    schemas() {
+      const e = options.events;
+      if (e === undefined) return [];
+      const pick = (kind: RevisionSchema["kind"], items: readonly { type: string; rev: number; schema?: EventSchema }[]) =>
+        items.flatMap((i) => (i.schema === undefined ? [] : [{ type: i.type, rev: i.rev, kind, schema: structuredClone(i.schema) }]));
+      return [...pick("event", e.types), ...pick("command", e.commands), ...pick("audit", e.audits)];
     },
     loadConfig: load,
     describe: () => describeConfig(load()),

@@ -6,7 +6,7 @@ import { ConfigError } from "../config/load.js";
 import { exportDeclarations } from "./declarations-export.js";
 
 const usage = `usage: chassis <command> [--service <file>] [--out <dir>]
-  declarations export   write <out>/<name>/declarations.json (out defaults to contracts)
+  declarations export   write <out>/<name>/declarations.json, schemas/ and asyncapi.yaml (out defaults to contracts)
   config describe       print every setting with its source, secrets hidden
   openapi export        write <out>/<name>/openapi.yaml from the routes exported by --routes
   migrate               apply the chassis and service migrations as <db>_owner (--dir is the service root, default .)
@@ -67,8 +67,7 @@ export async function main(argv: readonly string[], write: (s: string) => void =
   const file = flag(rest, "--service", "src/main.ts");
   try {
     if (a === "declarations" && b === "export") {
-      const path = exportDeclarations(await capture(file), flag(rest, "--out", "contracts"));
-      write(`wrote ${path}\n`);
+      for (const path of exportDeclarations(await capture(file), flag(rest, "--out", "contracts"))) write(`wrote ${path}\n`);
       return 0;
     }
     if (a === "openapi" && b === "export") {
