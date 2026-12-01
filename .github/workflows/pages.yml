@@ -1,0 +1,101 @@
+name: pages
+
+# The schema publishing job (design-checkpoint 1.3 R-1, ADR 0025). A caller's contracts/<svc>/schemas/<ce_type>/<rev>.json
+# files become https://<owner>.github.io/<repo>/<svc>/<ce_type>/<rev>.json, byte for byte. Every run rebuilds the FULL site
+# from git (never an incremental upload), so the site is exactly the committed revisions. Only a run on main with
+# deploy true publishes; a branch or a pull request builds the site and stops.
+# Callers pin this file by full commit SHA with a version comment (the job signs nothing, so no tag is needed):
+#   uses: Outer-Pale/chassis/.github/workflows/pages.yml@<40 hex> # v0.1.6
+# The calling job must grant `contents: read`, `pages: write` and `id-token: write`, even with deploy false, or the run
+# fails at startup (the same rule as release.yml). The caller must not set its own concurrency group named `pages`.
+# GitHub Pages must be enabled on the caller's repository with source "GitHub Actions" (a step for the repository owner).
+
+on:
+  workflow_call:
+    inputs:
+      deploy:
+        description: Publish the site. It still only happens on refs/heads/main.
+        type: boolean
+        default: true
+      working-directory:
+        description: Directory holding contracts/, relative to the repository root.
+        type: string
+        default: "."
+      problems-dir:
+        description: Optional folder of Problem pages, relative to working-directory, published unchanged at /problems/.
+        type: string
+        default: problems
+
+permissions: {}
+
+# One group for every deploy: a published revision is permanent, so deploys queue and never cancel one another.
+# A check-only run (deploy false) gets its own group, so it can never replace a queued deploy.
+concurrency:
+  group: pages${{ inputs.deploy == false && format('-check-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the full site from every committed revision
+        env:
+          PROBLEMS_DIR: ${{ inputs.problems-dir }}
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          mkdir _site
+          paths=$(mktemp)
+          while IFS= read -r -d '' file; do
+            rel=${file#./contracts/}                      # <svc>/schemas/<ce_type>/<rev>.json
+            if [[ ! "$rel" =~ ^([a-z][a-z0-9-]*)/schemas/([a-z][a-z0-9_-]*(\.[a-z0-9_-]+)+)/([1-9][0-9]*)\.json$ ]]; then
+              echo "::error::$file is not laid out as contracts/<svc>/schemas/<ce_type>/<rev>.json"
+              exit 1
+            fi
+            svc=${BASH_REMATCH[1]}
+            if [ "$svc" = problems ]; then
+              echo "::error::a service named problems would collide with the Problem pages"
+              exit 1
+            fi
+            site_path="$svc/${BASH_REMATCH[2]}/${BASH_REMATCH[4]}.json"
+            mkdir -p "_site/$(dirname "$site_path")"
+            cp -- "$file" "_site/$site_path"
+            echo "/$site_path" >> "$paths"
+          done < <(find ./contracts -path '*/schemas/*' -type f -print0 2>/dev/null)
+          count=$(wc -l < "$paths")
+          if [ "$count" -eq 0 ]; then
+            echo "::error::no schema revisions under contracts/*/schemas; refusing to publish an empty site"
+            exit 1
+          fi
+          if [ -d "$PROBLEMS_DIR" ]; then
+            mkdir -p _site/problems
+            cp -R -- "$PROBLEMS_DIR"/. _site/problems/
+          fi
+          LC_ALL=C sort "$paths" | jq -R . | jq -s . > _site/index.json
+          echo "built a site of $count schema revisions"
+          find _site -type f | LC_ALL=C sort
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ inputs.working-directory }}/_site
+
+  deploy:
+    needs: build
+    if: ${{ inputs.deploy && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
