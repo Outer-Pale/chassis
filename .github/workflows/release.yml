@@ -230,7 +230,9 @@ jobs:
         run: |
           set -euo pipefail
           ruleset=$(node -p "require.resolve('@outer-pale/chassis-http/contract/spectral.yaml')")
-          pnpm dlx "@stoplight/spectral-cli@$SPECTRAL_VERSION" lint contracts/*/openapi.yaml --ruleset "$ruleset" --fail-severity error
+          # npm, not pnpm: the pnpm trust policy of a project refuses rollup 2, which Spectral's own dependencies use.
+          npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts --no-audit --no-fund "@stoplight/spectral-cli@$SPECTRAL_VERSION"
+          "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint contracts/*/openapi.yaml --ruleset "$ruleset" --fail-severity error
 
   image:
     needs: [verify, check-test, contract]

@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-testing",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Chassis testing: token minter and conformance suite.",
   "type": "module",
   "license": "UNLICENSED",

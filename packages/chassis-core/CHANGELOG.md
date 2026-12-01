@@ -1,5 +1,11 @@
 # @outer-pale/chassis-core
 
+## 0.1.2
+
+### Patch Changes
+
+- OpenAPI 3.1 export (`chassis openapi export`, `exportOpenApi`) with the platform Spectral ruleset shipped as `@outer-pale/chassis-http/contract/spectral.yaml`, the `contract` gates of `release.yml` (export and diff, oasdiff breaking, Spectral), and `conformance(service, { routes })` in chassis-testing with six named identity, Problem and deadline checks.
+
 ## 0.1.1
 
 ### Patch Changes

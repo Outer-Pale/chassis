@@ -38,6 +38,8 @@ jobs:
           pnpm build
       - name: Install oasdiff from its pinned Go module version
         run: go install "github.com/oasdiff/oasdiff@$OASDIFF_VERSION"
+      - name: Install Spectral at its pinned version, with npm because pnpm's trust policy refuses the rollup 2 inside it
+        run: npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts --no-audit --no-fund "@stoplight/spectral-cli@$SPECTRAL_VERSION"
       - name: The good fixture passes all three gates
         run: |
           set -euo pipefail
@@ -46,7 +48,7 @@ jobs:
           [ -z "$(git status --porcelain -- contracts)" ] || { echo "::error::the committed fixture contract is stale"; exit 1; }
           "$(go env GOPATH)/bin/oasdiff" breaking contracts/contract-fixture/openapi.yaml contracts/contract-fixture/openapi.yaml --fail-on ERR
           ruleset=$(node -p "require.resolve('@outer-pale/chassis-http/contract/spectral.yaml')")
-          pnpm dlx "@stoplight/spectral-cli@$SPECTRAL_VERSION" lint contracts/contract-fixture/openapi.yaml --ruleset "$ruleset" --fail-severity error
+          "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint contracts/contract-fixture/openapi.yaml --ruleset "$ruleset" --fail-severity error
       - name: Each gate is red on its broken fixture, for the expected reason
         run: |
           set -uo pipefail
@@ -54,7 +56,7 @@ jobs:
           oasdiff="$(go env GOPATH)/bin/oasdiff"
           ruleset="$root/packages/chassis-http/contract/spectral.yaml"
           good=fixtures/contract/svc/contracts/contract-fixture/openapi.yaml
-          lint() { pnpm dlx "@stoplight/spectral-cli@$SPECTRAL_VERSION" lint "$1" --ruleset "$ruleset" --fail-severity error; }
+          lint() { "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint "$1" --ruleset "$ruleset" --fail-severity error; }
           fail=0
           expect_red() { # name, expected text in the output, command...
             local name=$1 want=$2; shift 2
