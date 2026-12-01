@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
 import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
+import { auth, authed } from "./helpers.js";
 import { RouteError, http, routeMeta, type RouteDeclaration } from "@outer-pale/chassis-http";
 
 const echo = Type.Object({ ok: Type.Boolean() });
@@ -21,7 +22,7 @@ const route = (over: Partial<RouteDeclaration> = {}): RouteDeclaration => ({
 function build(routes: RouteDeclaration[]) {
   const lines: Record<string, unknown>[] = [];
   const logger = createChassisLogger({ service: "t", write: (l) => lines.push(JSON.parse(l) as Record<string, unknown>) });
-  return { lines, app: http({ routes, logger, lifecycle: createLifecycle() }) };
+  return { lines, app: http({ routes, logger, auth, lifecycle: createLifecycle() }) };
 }
 
 describe("http() preset (REQ-4.1, REQ-4.2, REQ-4.14)", () => {
@@ -40,12 +41,12 @@ describe("http() preset (REQ-4.1, REQ-4.2, REQ-4.14)", () => {
   it("a request with x-request-id: forged logs the trace id, not forged", async () => {
     const { app: pending, lines } = build([route()]);
     const app = await pending;
-    const forged = await app.inject({ method: "GET", url: "/v1/things", headers: { "x-request-id": "forged" } });
+    const forged = await app.inject({ method: "GET", url: "/v1/things", headers: { ...authed, "x-request-id": "forged" } });
     expect(forged.statusCode).toBe(200);
     const traced = await app.inject({
       method: "GET",
       url: "/v1/things",
-      headers: { traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "x-request-id": "forged" },
+      headers: { ...authed, traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "x-request-id": "forged" },
     });
     expect(traced.statusCode).toBe(200);
     expect(JSON.stringify(lines)).not.toContain("forged");
@@ -70,7 +71,7 @@ describe("http() preset (REQ-4.1, REQ-4.2, REQ-4.14)", () => {
         schema: { body: Type.Tuple([Type.String(), Type.Number()]), response: { 200: echo } },
       }),
     ]).app;
-    const post = (payload: unknown) => app.inject({ method: "POST", url: "/v1/pairs", payload: payload as object });
+    const post = (payload: unknown) => app.inject({ method: "POST", url: "/v1/pairs", payload: payload as object, headers: authed });
     expect((await post(["a", 1])).statusCode).toBe(200);
     expect((await post([1, "a"])).statusCode).toBe(400);
     expect((await post(["a", 1, 2])).statusCode).toBe(400);
@@ -96,7 +97,7 @@ describe("http() preset (REQ-4.1, REQ-4.2, REQ-4.14)", () => {
       const agent = new Agent({ keepAlive: true, maxSockets: 1 });
       const get = () =>
         new Promise<number>((resolve, reject) => {
-          const req = request({ host: "127.0.0.1", port, path: "/v1/things", agent }, (res) => {
+          const req = request({ host: "127.0.0.1", port, path: "/v1/things", agent, headers: authed }, (res) => {
             res.resume();
             res.on("end", () => resolve(res.statusCode ?? 0));
           });

@@ -4,8 +4,55 @@
 
 ```ts
 
+import { JWK } from 'jose';
+
 // @public
-export const chassisTesting: "@outer-pale/chassis-testing";
+export interface MintClaims {
+    // (undocumented)
+    aud: string;
+    // (undocumented)
+    client_id: string;
+    // (undocumented)
+    iss: string;
+    // (undocumented)
+    jti: string;
+    // (undocumented)
+    scope: string;
+    // (undocumented)
+    sub: string;
+    // (undocumented)
+    tenant: string;
+}
+
+// @public
+export function mintInternalToken(claims: Partial<MintClaims>, options: MintOptions): Promise<string>;
+
+// @public
+export interface MintOptions {
+    alg?: "EdDSA" | "HS256";
+    aud?: string;
+    expiresIn?: number;
+    jwks: TestJwks;
+    omit?: readonly (keyof MintClaims | "iat" | "exp")[];
+    typ?: string;
+}
+
+// @public
+export function startTestJwks(): Promise<TestJwks>;
+
+// @public
+export const TEST_ISSUER = "http://edge-auth:8080";
+
+// @public
+export interface TestJwks {
+    close(): Promise<void>;
+    readonly kid: string;
+    readonly privateKey: CryptoKey;
+    readonly publicJwk: JWK;
+    readonly publicKey: CryptoKey;
+    readonly requests: readonly string[];
+    readonly url: string;
+}
 
 // (No @packageDocumentation comment for this package)
 

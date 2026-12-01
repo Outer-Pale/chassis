@@ -28,6 +28,10 @@ const service = defineService({
 });
 
 const { logger } = await service.start();
-const app = await http({ routes, logger });
+const app = await http({
+  routes,
+  logger,
+  auth: { audience: "slow-svc", issuer: process.env["AUTH__ISSUER"] as string, jwksUrl: process.env["AUTH__JWKS_URL"] as string },
+});
 await app.listen({ port: Number(process.env["FIXTURE_PORT"]), host: "127.0.0.1" });
 logger.info({ event: "fixture.ready" }, "ready");

@@ -7,6 +7,7 @@ import Fastify, { LogController, type FastifyBaseLogger, type FastifyInstance } 
 import { Compile } from "typebox/compile";
 import type { TSchema } from "typebox";
 import { installErrorHandler } from "./error-handler.js";
+import { createInternalTokenVerifier, internalTokenHook, type VerifierOptions } from "./auth/verify.js";
 import { problem } from "./problem.js";
 import { HEALTH_PATHS, registerHealth } from "./health.js";
 import { DEFAULT_TIMEOUT_MS, RouteError, checkRoutes, fastifyPath, type RouteDeclaration } from "./routes.js";
@@ -19,6 +20,11 @@ export interface HttpOptions {
   logger: ChassisLogger;
   /** The ingress address or CIDR whose forwarded headers are trusted. Never `true`; absent means none. */
   trustProxy?: string | readonly string[];
+  /**
+   * What internal tokens are checked against: the service's own name as `audience`, and the
+   * `auth.issuer` and `auth.jwksUrl` settings. Verification cannot be turned off.
+   */
+  auth: VerifierOptions;
   /** Defaults to the process-wide lifecycle. */
   lifecycle?: Lifecycle;
 }
@@ -125,6 +131,17 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
   });
   app.addHook("onSend", async (_request, reply) => {
     if (state.draining) void reply.header("connection", "close");
+  });
+
+  // Every route except the health routes needs an internal token addressed to this service (REQ-4.4).
+  const verifyToken = internalTokenHook(createInternalTokenVerifier(options.auth));
+  app.decorateRequest("caller", undefined as never);
+  app.decorateRequest("correlationId", undefined);
+  app.decorateRequest("budgetMs", undefined);
+  app.addHook("onRequest", async (request, reply) => {
+    const path = request.url.split("?")[0] ?? "";
+    if (HEALTH_PATHS.includes(path) || request.is404) return;
+    await verifyToken(request, reply);
   });
 
   installErrorHandler(app, options.logger);

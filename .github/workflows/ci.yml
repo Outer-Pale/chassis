@@ -59,6 +59,11 @@ jobs:
           if grep -rIiln --exclude-dir=node_modules --exclude-dir=dist --exclude-dir=temp augur packages/; then
             echo "::error::names use the chassis prefix (spec REQ-3.19)"; exit 1
           fi
+      - name: No option or environment variable can turn token verification off (REQ-4.4)
+        run: |
+          if grep -rEin "(disable|skip|bypass|insecure|no)[-_]?(internal[-_]?token|auth(entication)?|verif)|auth[a-z_]*(disabled|bypass)" packages/*/src; then
+            echo "::error::verification of the internal token has no switch (REQ-4.4)"; exit 1
+          fi
       - name: The retired permissions contract name appears nowhere
         run: |
           if grep -rIn --exclude-dir=node_modules --exclude-dir=.git --exclude=ci.yml "@setpiece/permissions-contract" .; then

@@ -1,6 +1,7 @@
 import Type from "typebox";
 import { describe, expect, it } from "vitest";
 import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
+import { auth, authed } from "./helpers.js";
 import {
   PROBLEM_TYPE_BASE,
   ProblemException,
@@ -25,7 +26,7 @@ const route = (over: Partial<RouteDeclaration>): RouteDeclaration => ({
 async function build(routes: RouteDeclaration[]) {
   const lines: Record<string, unknown>[] = [];
   const logger = createChassisLogger({ service: "t", write: (l) => lines.push(JSON.parse(l) as Record<string, unknown>) });
-  const app = await http({ routes, logger, lifecycle: createLifecycle() });
+  const app = await http({ routes, logger, auth, lifecycle: createLifecycle() });
   const reports = () => lines.filter((l) => l["event"] === "chassis.http.unhandled_error");
   return { app, lines, reports };
 }
@@ -40,7 +41,7 @@ describe("Problem Details (REQ-4.8, REQ-4.15)", () => {
         },
       }),
     ]);
-    const res = await app.inject({ method: "GET", url: "/v1/boom" });
+    const res = await app.inject({ method: "GET", url: "/v1/boom", headers: authed });
     expect(res.statusCode).toBe(500);
     expect(res.headers["content-type"]).toContain("application/problem+json");
     expect(res.body).not.toContain("secret detail");
@@ -68,7 +69,7 @@ describe("Problem Details (REQ-4.8, REQ-4.15)", () => {
         schema: { body: Type.Object({ name: Type.String() }), response: { 200: ok } },
       }),
     ]);
-    const res = await app.inject({ method: "POST", url: "/v1/things", payload: { name: 5 } });
+    const res = await app.inject({ method: "POST", url: "/v1/things", payload: { name: 5 }, headers: authed });
     expect(res.statusCode).toBe(400);
     const body = res.json<{ errors: { pointer: string }[]; code: string }>();
     expect(body.errors[0]?.pointer).toBe("/name");
@@ -81,7 +82,7 @@ describe("Problem Details (REQ-4.8, REQ-4.15)", () => {
     const { app, reports } = await build([
       route({ handler: () => { throw new ProblemException(problem("forbidden", 403)); } }),
     ]);
-    const res = await app.inject({ method: "GET", url: "/v1/x" });
+    const res = await app.inject({ method: "GET", url: "/v1/x", headers: authed });
     expect(res.statusCode).toBe(403);
     expect(res.json<{ code: string }>().code).toBe("forbidden");
     expect(reports()).toHaveLength(0);
@@ -92,7 +93,7 @@ describe("Problem Details (REQ-4.8, REQ-4.15)", () => {
     const { app, reports } = await build([
       route({ handler: () => { throw new ProblemException(problem("same-key-other-request", 422)); } }),
     ]);
-    const res = await app.inject({ method: "GET", url: "/v1/x" });
+    const res = await app.inject({ method: "GET", url: "/v1/x", headers: authed });
     expect(res.statusCode).toBe(422);
     expect(reports()).toHaveLength(0);
     await app.close();
@@ -100,7 +101,7 @@ describe("Problem Details (REQ-4.8, REQ-4.15)", () => {
 
   it("an unknown path gives a 404 Problem and no report", async () => {
     const { app, reports } = await build([route({})]);
-    const res = await app.inject({ method: "GET", url: "/nope" });
+    const res = await app.inject({ method: "GET", url: "/nope", headers: authed });
     expect(res.statusCode).toBe(404);
     expect(res.json<{ code: string }>().code).toBe("not-found");
     expect(reports()).toHaveLength(0);
@@ -115,7 +116,7 @@ describe("Problem Details (REQ-4.8, REQ-4.15)", () => {
         route({ handler: () => { throw new Error("boom"); } }),
       ]);
       const started = Date.now();
-      const res = await app.inject({ method: "GET", url: "/v1/x" });
+      const res = await app.inject({ method: "GET", url: "/v1/x", headers: authed });
       expect(res.statusCode).toBe(500);
       expect(Date.now() - started).toBeLessThan(5000);
       expect(reports()).toHaveLength(1);
