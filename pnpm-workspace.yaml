@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - fixtures/contract/*
 
 # Dependency intake (chassis ADR 0019 19.1, spec REQ-2.5).
 minimumReleaseAge: 4320

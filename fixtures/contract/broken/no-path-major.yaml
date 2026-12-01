@@ -1,0 +1,168 @@
+components:
+  schemas:
+    Problem:
+      properties:
+        code:
+          type: string
+        detail:
+          type: string
+        errors:
+          items:
+            properties:
+              detail:
+                type: string
+              pointer:
+                type: string
+            required:
+              - pointer
+              - detail
+            type: object
+          type: array
+        instance:
+          type: string
+        retryable:
+          type: boolean
+        status:
+          type: integer
+        title:
+          type: string
+        type:
+          format: uri
+          pattern: ^https:\/\/outer-pale\.github\.io\/set-piece-project\/problems\/
+          type: string
+      required:
+        - type
+        - title
+        - status
+        - code
+        - retryable
+      type: object
+info:
+  title: contract-fixture
+  version: 1.0.0
+openapi: 3.1.0
+paths:
+  /examples/{id}:
+    get:
+      operationId: getV1ExamplesById
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                properties:
+                  createdAt:
+                    format: date-time
+                    type: string
+                  id:
+                    type: string
+                  name:
+                    type: string
+                required:
+                  - id
+                  - name
+                  - createdAt
+                type: object
+          description: Response 200
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Problem
+  /v1/examples:
+    get:
+      operationId: getV1Examples
+      parameters:
+        - in: query
+          name: pageSize
+          required: false
+          schema:
+            default: 25
+            maximum: 100
+            minimum: 1
+            type: integer
+        - in: query
+          name: pageToken
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                properties:
+                  items:
+                    items:
+                      properties:
+                        createdAt:
+                          format: date-time
+                          type: string
+                        id:
+                          type: string
+                        name:
+                          type: string
+                      required:
+                        - id
+                        - name
+                        - createdAt
+                      type: object
+                    type: array
+                  nextPageToken:
+                    type: string
+                required:
+                  - items
+                type: object
+          description: Response 200
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Problem
+      x-chassis-list: true
+    post:
+      operationId: postV1Examples
+      requestBody:
+        content:
+          application/json:
+            schema:
+              properties:
+                name:
+                  type: string
+              required:
+                - name
+              type: object
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                properties:
+                  createdAt:
+                    format: date-time
+                    type: string
+                  id:
+                    type: string
+                  name:
+                    type: string
+                required:
+                  - id
+                  - name
+                  - createdAt
+                type: object
+          description: Response 201
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: Problem

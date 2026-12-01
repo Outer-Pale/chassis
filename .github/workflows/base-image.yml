@@ -28,6 +28,7 @@ jobs:
       image-name: chassis-base
       package-filter: ""
       publish: true
+      contract: false
     secrets:
       package-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -46,5 +47,6 @@ jobs:
       image-name: chassis-base
       package-filter: ""
       publish: false
+      contract: false
     secrets:
       package-token: ${{ secrets.GITHUB_TOKEN }}

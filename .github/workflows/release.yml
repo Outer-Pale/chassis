@@ -4,7 +4,8 @@ name: release
 # Callers pin it by TAG, never by commit SHA: the image identity check is anchored to
 #   .../.github/workflows/release.yml@refs/tags/v<semver>   (design-checkpoint 4.10).
 # Jobs: verify (attestation of every consumed chassis tarball, before anything is built),
-# check-test (frozen install, `pnpm check`, tests), image (build, push by digest, sign, attest).
+# check-test (frozen install, `pnpm check`, tests), contract (OpenAPI export and diff, oasdiff breaking,
+# Spectral: spec REQ-4.3), image (build, push by digest, sign, attest).
 # With publish=false the image is built and checked but not pushed, signed or attested.
 # The calling job must grant the permissions the image job asks for (packages, id-token and
 # attestations: write), even when it passes publish=false; see the repository README.
@@ -36,6 +37,10 @@ on:
         description: Push by digest, sign and attest. When false the image is only built and checked.
         type: boolean
         required: false
+        default: true
+      contract:
+        description: Run the contract gates (OpenAPI export and diff, oasdiff breaking, Spectral). Only a build that has no service routes, such as the base image, sets this to false.
+        type: boolean
         default: true
       tamper-tarball:
         description: Test only. Changes one byte of the first consumed tarball, and the verify job passes only if its attestation check then refuses it. Later jobs are skipped.
@@ -157,8 +162,80 @@ jobs:
       - name: Test
         run: pnpm test
 
+  contract:
+    needs: verify
+    if: ${{ !inputs.tamper-tarball }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.package-token }}
+      # Pinned exactly. oasdiff is built from its Go module version, whose hash `go` checks against the Go checksum database.
+      SPECTRAL_VERSION: 6.17.1
+      OASDIFF_VERSION: v1.41.0
+      CONTRACT: ${{ inputs.contract }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.CONTRACT == 'true'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: env.CONTRACT == 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: env.CONTRACT == 'true'
+        with:
+          node-version: "26"
+          registry-url: https://npm.pkg.github.com
+          scope: "@outer-pale"
+      - name: Install (frozen lockfile)
+        if: env.CONTRACT == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Gate 1, export and diff (the committed contract is what the routes produce)
+        if: env.CONTRACT == 'true'
+        run: |
+          set -euo pipefail
+          pnpm exec chassis openapi export
+          if [ -n "$(git status --porcelain -- contracts)" ]; then
+            git status --short -- contracts
+            git diff -- contracts
+            echo "::error::contracts/ differs from what the routes export; run chassis openapi export and commit the result"
+            exit 1
+          fi
+          ls contracts/*/openapi.yaml
+      - name: Gate 2, oasdiff breaking against the last release (against main until there is one)
+        if: env.CONTRACT == 'true'
+        run: |
+          set -euo pipefail
+          go install "github.com/oasdiff/oasdiff@$OASDIFF_VERSION"
+          base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
+          [ -n "$base" ] || base=origin/main
+          echo "comparing against $base"
+          prefix=$(git rev-parse --show-prefix)
+          work=$(mktemp -d)
+          for spec in contracts/*/openapi.yaml; do
+            if ! git cat-file -e "$base:$prefix$spec" 2>/dev/null; then
+              echo "$spec is not in $base: a new service has nothing to break"
+              continue
+            fi
+            git show "$base:$prefix$spec" > "$work/base.yaml"
+            "$(go env GOPATH)/bin/oasdiff" breaking "$work/base.yaml" "$spec" --fail-on ERR
+          done
+      - name: Gate 3, Spectral with the platform ruleset (the one shipped in the chassis-http that is installed)
+        if: env.CONTRACT == 'true'
+        run: |
+          set -euo pipefail
+          ruleset=$(node -p "require.resolve('@outer-pale/chassis-http/contract/spectral.yaml')")
+          # npm, not pnpm: the pnpm trust policy of a project refuses rollup 2, which Spectral's own dependencies use.
+          npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts --no-audit --no-fund "@stoplight/spectral-cli@$SPECTRAL_VERSION"
+          "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint contracts/*/openapi.yaml --ruleset "$ruleset" --fail-severity error
+
   image:
-    needs: [verify, check-test]
+    needs: [verify, check-test, contract]
     if: ${{ !inputs.tamper-tarball }}
     runs-on: ubuntu-latest
     permissions:

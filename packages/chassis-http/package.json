@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-http",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Chassis HTTP: Problem responses, time budget and internal-token verification.",
   "type": "module",
   "license": "UNLICENSED",
@@ -13,17 +13,19 @@
     "registry": "https://npm.pkg.github.com"
   },
   "files": [
+    "contract",
     "dist"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./contract/spectral.yaml": "./contract/spectral.yaml"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "check": "publint && attw --pack . --profile esm-only && api-extractor run",
+    "check": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./contract/spectral.yaml && api-extractor run",
     "test": "tsc -p tsconfig.json && vitest run"
   },
   "devDependencies": {
@@ -42,6 +44,7 @@
     "@outer-pale/chassis-core": "workspace:*",
     "fastify": "catalog:",
     "jose": "catalog:",
-    "typebox": "catalog:"
+    "typebox": "catalog:",
+    "yaml": "catalog:"
   }
 }

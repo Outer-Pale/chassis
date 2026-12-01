@@ -1,0 +1,107 @@
+# The platform's OpenAPI rules (REQ-4.3, REQ-4.10, D-09). Every rule is an error; `spectral lint` fails on any.
+# Shipped in @outer-pale/chassis-http, so a service always lints with the ruleset of the chassis it uses.
+rules:
+  chassis-path-major:
+    description: Every path starts with its major version, /v<n>/.
+    message: "{{property}} must start with /v<n>/ (ADR 0023)"
+    severity: error
+    given: $.paths
+    then:
+      field: "@key"
+      function: pattern
+      functionOptions:
+        match: "^/v[0-9]+/"
+
+  chassis-problem-default-response:
+    description: Every operation has a default response that is a Problem (application/problem+json with the Problem schema).
+    message: "{{path}}: needs a default response of type application/problem+json that is the Problem schema (D-09)"
+    severity: error
+    given: "$.paths[*][get,put,post,patch,delete]"
+    then:
+      field: responses
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [default]
+          properties:
+            default:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: object
+                  required: [application/problem+json]
+                  properties:
+                    application/problem+json:
+                      type: object
+                      required: [schema]
+                      properties:
+                        schema:
+                          type: object
+                          required: [properties]
+                          properties:
+                            properties:
+                              type: object
+                              required: [type, code, retryable]
+
+  chassis-problem-type-base:
+    description: The Problem type URI keeps the platform base (D-09).
+    message: "the Problem `type` pattern must start at https://outer-pale.github.io/set-piece-project/problems/"
+    severity: error
+    given: $.components.schemas
+    then:
+      field: Problem.properties.type.pattern
+      function: pattern
+      functionOptions:
+        match: "set-piece-project.+problems.+$"
+
+  chassis-list-pagination:
+    description: A list route takes pageSize and pageToken query parameters (REQ-4.10).
+    message: "{{path}}: a list route needs the query parameters pageSize and pageToken"
+    severity: error
+    given: "$.paths[*][?(@['x-chassis-list'] === true)]"
+    then:
+      field: parameters
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          allOf:
+            - contains: { type: object, required: [name, in], properties: { name: { const: pageSize }, in: { const: query } } }
+            - contains: { type: object, required: [name, in], properties: { name: { const: pageToken }, in: { const: query } } }
+
+  chassis-camel-case-properties:
+    description: JSON property names are camelCase (ADR 0023).
+    message: "{{property}} is not camelCase"
+    severity: error
+    given: "$..properties[*]~"
+    then:
+      function: casing
+      functionOptions:
+        type: camel
+
+  chassis-camel-case-parameters:
+    description: Parameter names are camelCase.
+    message: "parameter {{value}} is not camelCase"
+    severity: error
+    given: "$.paths[*][*].parameters[*].name"
+    then:
+      function: casing
+      functionOptions:
+        type: camel
+
+  chassis-time-format:
+    description: A property whose name ends in At holds a time, and has format date-time (RFC 3339, UTC).
+    message: "{{path}} is a time and needs format: date-time"
+    severity: error
+    given: "$..properties[?(@property.match(/At$/))]"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [format]
+          properties:
+            format:
+              const: date-time

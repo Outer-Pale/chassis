@@ -7,6 +7,48 @@
 import { JWK } from 'jose';
 
 // @public
+export function conformance(service: ConformanceService, options: ConformanceOptions): void;
+
+// @public (undocumented)
+export interface ConformanceOptions {
+    // (undocumented)
+    routes: readonly ConformanceRoute[];
+}
+
+// @public
+export interface ConformanceRoute {
+    // (undocumented)
+    method: string;
+    // (undocumented)
+    payload?: unknown;
+    url: string;
+}
+
+// @public
+export interface ConformanceService {
+    audience?: string;
+    build(jwks: TestJwks): Promise<InjectableService>;
+    name: string;
+}
+
+// @public
+export interface InjectableService {
+    // (undocumented)
+    close(): Promise<unknown>;
+    // (undocumented)
+    inject(options: {
+        method: string;
+        url: string;
+        headers?: Record<string, string>;
+        payload?: unknown;
+    }): Promise<{
+        statusCode: number;
+        headers: Record<string, unknown>;
+        body: string;
+    }>;
+}
+
+// @public
 export interface MintClaims {
     // (undocumented)
     aud: string;
