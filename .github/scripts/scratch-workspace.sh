@@ -25,6 +25,7 @@ allowBuilds:
 catalog:
   "@outer-pale/chassis-core": $CHASSIS_VERSION
   "@outer-pale/chassis-db": $CHASSIS_VERSION
+  "@outer-pale/chassis-events": $CHASSIS_VERSION
   "@outer-pale/chassis-http": $CHASSIS_VERSION
   "@outer-pale/chassis-testing": $CHASSIS_VERSION
   "@outer-pale/chassis-tsconfig": $CHASSIS_VERSION

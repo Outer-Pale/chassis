@@ -1,0 +1,135 @@
+import { fileURLToPath } from "node:url";
+import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
+import { createIdempotencyStore, migrate, type Db } from "@outer-pale/chassis-db";
+import { http } from "@outer-pale/chassis-http";
+import {
+  assertOutbox,
+  mintInternalToken,
+  readOutbox,
+  startTestJwks,
+  startTestPostgres,
+  TEST_ISSUER,
+  type TestJwks,
+  type TestPostgres,
+} from "@outer-pale/chassis-testing";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DB } from "../src/db-types.ts";
+import { openDb } from "../src/db.ts";
+import { routes } from "../src/routes/index.ts";
+
+const TENANT = "22222222-2222-4222-8222-222222222222";
+const CALLER = "11111111-1111-4111-8111-111111111111";
+const serviceDir = fileURLToPath(new URL("..", import.meta.url));
+
+// E7-T-1: every create, change and delete of the example aggregate leaves exactly one event in the outbox, written in the
+// same transaction; a request that fails leaves none. The rows are read as the connector would find them.
+describe("events", () => {
+  let jwks: TestJwks;
+  let pg: TestPostgres;
+  let db: Db<DB>;
+  let app: Awaited<ReturnType<typeof http>>;
+  let keys = 0;
+
+  const headers = async (extra: Record<string, string> = {}) => ({
+    "x-chassis-internal-token": await mintInternalToken({ aud: "{{ name }}", tenant: TENANT }, { jwks }),
+    ...extra,
+  });
+  const outbox = () => readOutbox(pg, "{{ name }}");
+  const outboxOf = async (id: string) => (await outbox()).filter((r) => r.aggregateid === id);
+  const create = async (name: string) => {
+    keys += 1;
+    const res = await app.inject({ method: "POST", url: "/v1/examples", headers: await headers({ "idempotency-key": `events-key-${keys}-0123456789` }), payload: { name } });
+    return { res, body: res.json() as { id: string; name: string; version: number } };
+  };
+  const patch = async (id: string, version: number, name: string) =>
+    app.inject({ method: "PATCH", url: `/v1/examples/${id}`, headers: await headers({ "if-match": `"${version}"` }), payload: { name } });
+
+  beforeAll(async () => {
+    jwks = await startTestJwks();
+    pg = await startTestPostgres({ services: ["{{ name }}"] });
+    const settings = { host: pg.host, port: pg.port, poolMax: 5, connectTimeoutMs: 5000, idleInTransactionTimeoutMs: 20000, defaultStatementTimeoutMs: 10000 };
+    await migrate({ service: "{{ name }}", settings, password: pg.password, serviceDir });
+    db = openDb({ service: "{{ name }}", settings, password: pg.password });
+    app = await http({
+      routes,
+      logger: createChassisLogger({ service: "{{ name }}", write: () => undefined }),
+      auth: { audience: "{{ name }}", issuer: TEST_ISSUER, jwksUrl: jwks.url },
+      lifecycle: createLifecycle(),
+      db: createIdempotencyStore(db),
+    });
+  }, 180_000);
+  afterAll(async () => {
+    await app?.close();
+    await db?.destroy();
+    await jwks?.close();
+    await pg?.stop();
+  }, 60_000);
+
+  it("POST publishes created at version 1, as the caller, on the aggregate's topic", async () => {
+    const { res, body } = await create("first");
+    expect(res.statusCode).toBe(201);
+    const rows = await outboxOf(body.id);
+    assertOutbox(rows, [{ type: "{{ name }}.example.created.v1", aggregateid: body.id, version: 1, kind: "event", topic: "ev.{{ name }}.example" }]);
+    expect(rows[0]?.payload).toEqual({ id: body.id, name: "first", version: 1 });
+    expect(rows[0]).toMatchObject({ ce_tenantid: TENANT, ce_authtype: "app_user", ce_authid: CALLER, ce_subject: body.id });
+  });
+
+  it("a retried POST with the same key publishes nothing more", async () => {
+    const first = await create("replayed");
+    const before = (await outbox()).length;
+    keys -= 1; // the same key again
+    const again = await create("replayed");
+    expect(again.body).toEqual(first.body);
+    expect((await outbox()).length).toBe(before);
+  });
+
+  it("PATCH publishes changed at version 2", async () => {
+    const { body } = await create("before");
+    const res = await patch(body.id, 1, "after");
+    expect(res.statusCode).toBe(200);
+    const rows = await outboxOf(body.id);
+    assertOutbox(rows, [
+      { type: "{{ name }}.example.created.v1", version: 1 },
+      { type: "{{ name }}.example.changed.v1", aggregateid: body.id, version: 2, kind: "event" },
+    ]);
+    expect(rows[1]?.payload).toEqual({ id: body.id, name: "after", version: 2 });
+    expect(rows[1]).toMatchObject({ ce_authid: CALLER, ce_tenantid: TENANT });
+  });
+
+  it("DELETE publishes deleted at the next version", async () => {
+    const { body } = await create("doomed");
+    expect((await patch(body.id, 1, "doomed too")).statusCode).toBe(200);
+    const res = await app.inject({ method: "DELETE", url: `/v1/examples/${body.id}`, headers: await headers({ "if-match": '"2"' }) });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ id: body.id, version: 3 });
+    const rows = await outboxOf(body.id);
+    assertOutbox(rows, [
+      { type: "{{ name }}.example.created.v1", version: 1 },
+      { type: "{{ name }}.example.changed.v1", version: 2 },
+      { type: "{{ name }}.example.deleted.v1", aggregateid: body.id, version: 3 },
+    ]);
+    expect(rows[2]?.payload).toEqual({ id: body.id, version: 3 });
+    const gone = await app.inject({ method: "GET", url: `/v1/examples/${body.id}`, headers: await headers() });
+    expect(gone.statusCode).toBe(404);
+  });
+
+  it("DELETE publishes deleted only for the current version: no If-Match is 428, a stale one is 412", async () => {
+    const { body } = await create("guarded");
+    const before = await outbox();
+    const bare = await app.inject({ method: "DELETE", url: `/v1/examples/${body.id}`, headers: await headers() });
+    expect(bare.statusCode).toBe(428);
+    const stale = await app.inject({ method: "DELETE", url: `/v1/examples/${body.id}`, headers: await headers({ "if-match": '"7"' }) });
+    expect(stale.statusCode).toBe(412);
+    expect((await outbox()).length).toBe(before.length);
+  });
+
+  it("a failed request writes no outbox row", async () => {
+    const { body } = await create("stable");
+    const before = (await outbox()).length;
+    const stale = await patch(body.id, 9, "never");
+    expect(stale.statusCode).toBe(412);
+    expect((await outbox()).length).toBe(before);
+    const row = await app.inject({ method: "GET", url: `/v1/examples/${body.id}`, headers: await headers() });
+    expect(row.json()).toMatchObject({ name: "stable", version: 1 });
+  });
+});

@@ -3,6 +3,46 @@
   "database": {
     "poolMax": 10
   },
+  "events": {
+    "acceptsCommandsFrom": [],
+    "aggregates": [
+      "example"
+    ],
+    "audits": [
+      {
+        "major": 1,
+        "rev": 1,
+        "type": "{{ name }}.audit.discard.v1"
+      }
+    ],
+    "commandTargets": [],
+    "commands": [],
+    "schemaBase": "{{ schema_base }}",
+    "subscriptions": [],
+    "types": [
+      {
+        "aggregate": "example",
+        "kind": "state",
+        "major": 1,
+        "rev": 1,
+        "type": "{{ name }}.example.created.v1"
+      },
+      {
+        "aggregate": "example",
+        "kind": "state",
+        "major": 1,
+        "rev": 1,
+        "type": "{{ name }}.example.changed.v1"
+      },
+      {
+        "aggregate": "example",
+        "kind": "state",
+        "major": 1,
+        "rev": 1,
+        "type": "{{ name }}.example.deleted.v1"
+      }
+    ]
+  },
   "http": {
     "port": 8080,
     "routes": [
@@ -41,13 +81,22 @@
         "path": "/v1/examples/{id}",
         "public": false,
         "timeoutMs": 15000
+      },
+      {
+        "auth": "internal",
+        "callers": "person",
+        "idempotent": true,
+        "method": "DELETE",
+        "path": "/v1/examples/{id}",
+        "public": false,
+        "timeoutMs": 15000
       }
     ]
   },
   "schemaVersion": 1,
   "secrets": [],
   "service": {
-    "chassisVersion": "0.1.5",
+    "chassisVersion": "0.1.6",
     "name": "{{ name }}"
   },
   "uses": []
