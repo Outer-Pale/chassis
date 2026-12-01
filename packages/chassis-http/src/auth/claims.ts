@@ -32,5 +32,5 @@ export const DEFAULT_AUTH_JWKS_URL = "http://edge-auth:8080/.well-known/jwks.jso
 export const AuthSettings = Type.Object({
   issuer: Type.String({ default: DEFAULT_AUTH_ISSUER, minLength: 1 }),
   jwksUrl: Type.String({ default: DEFAULT_AUTH_JWKS_URL, minLength: 1 }),
-});
+}, { default: {} });
 export type AuthSettings = Static<typeof AuthSettings>;
