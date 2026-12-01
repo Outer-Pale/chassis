@@ -1,0 +1,50 @@
+name: base-image
+
+# Builds, pushes by digest, signs and attests the chassis base image through release.yml.
+# Tag pushes publish. Pull requests that touch the image or the workflow only build it.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    paths:
+      - images/base/**
+      - .github/workflows/release.yml
+      - .github/workflows/base-image.yml
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release.yml
+    with:
+      dockerfile: images/base/Dockerfile
+      image-name: chassis-base
+      package-filter: ""
+      publish: true
+    secrets:
+      package-token: ${{ secrets.GITHUB_TOKEN }}
+
+  build-only:
+    if: github.event_name == 'pull_request'
+    # The called workflow asks for write permissions in its image job, so the caller must grant them
+    # even with publish=false; a read-only caller fails at startup (seen on this repository's first run).
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release.yml
+    with:
+      dockerfile: images/base/Dockerfile
+      image-name: chassis-base
+      package-filter: ""
+      publish: false
+    secrets:
+      package-token: ${{ secrets.GITHUB_TOKEN }}
