@@ -37,5 +37,8 @@
   },
   "dependencies": {
     "jose": "catalog:"
+  },
+  "peerDependencies": {
+    "vitest": "catalog:"
   }
 }
