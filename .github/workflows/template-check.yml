@@ -31,8 +31,8 @@ jobs:
       packages: read
     env:
       COPIER_VERSION: 9.19.1
-      # The chassis packages the scratch workspace installs. 0.1.5 carries chassis-db, the tenancy conformance checks and the TxContext fix (plans 03-18, 03-19).
-      CHASSIS_VERSION: 0.1.5
+      # The chassis packages the scratch workspace installs. 0.1.6 carries chassis-events: the outbox writer and startEvents (plans 04-10, 04-20, 04-21).
+      CHASSIS_VERSION: 0.1.6
       NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,10 +67,14 @@ jobs:
           ./services/probe/src/config.ts
           ./services/probe/src/db-types.ts
           ./services/probe/src/db.ts
+          ./services/probe/src/events/example.ts
           ./services/probe/src/main.ts
+          ./services/probe/src/redrive-wiring.ts
           ./services/probe/src/routes/example.ts
           ./services/probe/src/routes/index.ts
+          ./services/probe/src/subscriptions.ts
           ./services/probe/test/conformance.test.ts
+          ./services/probe/test/events.test.ts
           ./services/probe/test/example.test.ts
           ./services/probe/test/migrations.test.ts
           ./services/probe/tsconfig.json
@@ -80,6 +84,12 @@ jobs:
           grep -q 'mount=type=secret,id=npm' services/probe/Dockerfile
           grep -c 'tenant_id text not null' services/probe/migrations/0001_init.sql | grep -qx 1
           jq -e '.database.poolMax == 10' contracts/probe/declarations.json
+          # D-13: the schema base is a literal in the code and no setting names it; the Copier default is https with no trailing slash.
+          grep -q 'schemaBase: "https://outer-pale.github.io/set-piece-project"' services/probe/src/events/example.ts
+          if grep -rniE 'schema_?base|schemaBase' services/probe/src/config.ts services/probe/config; then echo "::error::the schema base must not be a setting"; exit 1; fi
+          jq -e '.events.schemaBase == "https://outer-pale.github.io/set-piece-project"' contracts/probe/declarations.json
+          # D-29: the template ships no fault path.
+          if grep -rniE 'faults' services/probe/src services/probe/config; then echo "::error::the template ships a fault path"; exit 1; fi
           # The last FROM, the base the service runs on, is pinned by digest.
           grep -E '^FROM ' services/probe/Dockerfile | tail -n 1 | grep -Eq '@sha256:[0-9a-f]{64}$'
 
@@ -106,7 +116,9 @@ jobs:
                       'identity: HS256 refused' 'problem: shape' 'deadline: 504' \
                       'tenancy: tenant first and RLS on' 'tenancy: app role not owner' 'tenancy: forgetful query sees one tenant' \
                       "tenancy: another tenant's row is 404" 'etag: read sends ETag' 'etag: If-Match 428 and 412' \
-                      'routes: create and change declare idempotency'; do
+                      'routes: create and change declare idempotency' \
+                      'POST publishes created at version 1' 'PATCH publishes changed at version 2' 'DELETE publishes deleted at the next version' \
+                      'a failed request writes no outbox row'; do
             grep -F "$name" "$RUNNER_TEMP/test.log" | grep -qF '✓' || { echo "::error::check not passing: $name"; exit 1; }
           done
 
@@ -120,6 +132,8 @@ jobs:
           # The route list reaches the OpenAPI export too.
           pnpm exec chassis openapi export --routes src/routes/index.ts --out "$RUNNER_TEMP/contracts"
           grep -q '/v1/examples/{id}' "$RUNNER_TEMP/contracts/probe/openapi.yaml"
+          # The export also writes each event type's schema revision (committed by plan 04-35).
+          for type in created changed deleted; do test -f "$RUNNER_TEMP/contracts/probe/schemas/probe.example.$type.v1/1.json"; done
 
       - name: Build the image with the token as a BuildKit secret
         run: |
@@ -156,6 +170,8 @@ jobs:
           docker exec -i pg psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
           create role probe_owner login password 'test-password';
           create role probe_app login password 'test-password';
+          -- Debezium's role: the chassis events migration grants it its reads on the outbox.
+          create role probe_cdc login replication password 'test-password';
           create database probe owner probe_owner;
           revoke all on database probe from public;
           grant connect on database probe to probe_app;
@@ -204,7 +220,7 @@ jobs:
       packages: read
     env:
       COPIER_VERSION: 9.19.1
-      CHASSIS_VERSION: 0.1.5
+      CHASSIS_VERSION: 0.1.6
       NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     services:
       postgres:
@@ -241,7 +257,8 @@ jobs:
           set -euo pipefail
           export PGPASSWORD=test-password
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "create role probe_owner login password 'test-password'" \
-            -c "create role probe_app login password 'test-password'"
+            -c "create role probe_app login password 'test-password'" \
+            -c "create role probe_cdc login replication password 'test-password'"
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -c "create database probe owner probe_owner"
           psql -h localhost -U postgres -d probe -v ON_ERROR_STOP=1 -c "grant usage on schema public to probe_owner, probe_app" \
             -c "alter default privileges for role probe_owner in schema public grant select, insert, update, delete on tables to probe_app"
