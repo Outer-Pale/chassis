@@ -115,7 +115,7 @@ jobs:
           expect_red "spectral: time without date-time" "chassis-time-format" lint fixtures/contract/broken/time-without-date-time.yaml
           expect_red "spectral: list without pagination parameters" "chassis-list-pagination" lint fixtures/contract/broken/no-pagination-parameters.yaml
           expect_red "spectral: path without a major version" "chassis-path-major" lint fixtures/contract/broken/no-path-major.yaml
-          # 8. The committed asyncapi.yaml is stale: the export diff names it.
+          # 8. The event schema changed and the committed asyncapi.yaml was not regenerated: the export diff names it.
           # shellcheck disable=SC2329
           decl_drift_gate() {
             (cd fixtures/contract/svc && pnpm exec chassis declarations export >/dev/null) || return 2
@@ -123,7 +123,7 @@ jobs:
             changed=$(git status --porcelain -- fixtures/contract/svc/contracts)
             [ -z "$changed" ] || { echo "$changed"; return 1; }
           }
-          echo "# stale" >> fixtures/contract/svc/contracts/contract-fixture/asyncapi.yaml
+          sed -i 's/name: { type: "string" }/title: { type: "string" }/' fixtures/contract/svc/src/main.ts
           expect_red "export and diff: stale asyncapi.yaml" "fixtures/contract/svc/contracts/contract-fixture/asyncapi.yaml" decl_drift_gate
           git checkout -- fixtures/contract
           # 9. A committed revision is edited: the revision gate names edited-revision.
