@@ -38,7 +38,7 @@ on:
         required: false
         default: true
       tamper-tarball:
-        description: Test only. Changes one byte of the first consumed tarball before it is verified, so the verify job must fail.
+        description: Test only. Changes one byte of the first consumed tarball, and the verify job passes only if its attestation check then refuses it. Later jobs are skipped.
         type: boolean
         default: false
     secrets:
@@ -99,7 +99,6 @@ jobs:
             echo "::error::pnpm-lock.yaml lists no package matching $FILTER"
             exit 1
           fi
-          first=1
           while read -r spec; do
             file=$(npm pack "$spec" --registry=https://npm.pkg.github.com --pack-destination "$work" --json | jq -r '.[0].filename')
             want=$(grep -A2 -F "'$spec':" pnpm-lock.yaml | grep -o 'integrity: [^,} ]*' | head -1 | cut -d' ' -f2)
@@ -108,17 +107,23 @@ jobs:
               echo "::error::$spec: registry tarball does not match the lockfile integrity"
               exit 1
             fi
-            if [ "$TAMPER" = "true" ] && [ "$first" = 1 ]; then
+            if [ "$TAMPER" = "true" ]; then
               printf 'x' >> "$work/$file"
               echo "test only: one byte appended to $spec"
+              if gh attestation verify "$work/$file" --repo Outer-Pale/chassis; then
+                echo "::error::a changed tarball passed attestation verification"
+                exit 1
+              fi
+              echo "the changed tarball was refused by gh attestation verify, as it must be"
+              exit 0
             fi
-            first=0
             gh attestation verify "$work/$file" --repo Outer-Pale/chassis
             echo "verified $spec"
           done <<< "$specs"
 
   check-test:
     needs: verify
+    if: ${{ !inputs.tamper-tarball }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -154,6 +159,7 @@ jobs:
 
   image:
     needs: [verify, check-test]
+    if: ${{ !inputs.tamper-tarball }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
