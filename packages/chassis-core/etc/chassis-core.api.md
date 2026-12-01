@@ -9,6 +9,16 @@ import { Static } from 'typebox';
 import type { TObject } from 'typebox';
 import Type from 'typebox';
 
+// Warning: (ae-forgotten-export) The symbol "Authz" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type AuthzDeclaration = Static<typeof Authz>;
+
+// @public
+export type AuthzInput = AuthzDeclaration & {
+    calls: readonly string[];
+};
+
 // Warning: (ae-forgotten-export) The symbol "Doc" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -72,11 +82,12 @@ export const DeclarationsV1: Type.TObject<{
             callers: Type.TUnion<[Type.TLiteral<"person">, Type.TLiteral<"service">, Type.TLiteral<"both">]>;
             public: Type.TLiteral<false>;
             idempotent: Type.TBoolean;
+            acceptsOnBehalfOf: Type.TOptional<Type.TBoolean>;
         }>>;
     }>;
     uses: Type.TArray<Type.TString>;
     secrets: Type.TArray<Type.TString>;
-    calls: Type.TArray<Type.TUnknown>;
+    calls: Type.TArray<Type.TString>;
     database: Type.TOptional<Type.TObject<{
         poolMax: Type.TInteger;
     }>>;
@@ -109,6 +120,14 @@ export const DeclarationsV1: Type.TObject<{
         commandTargets: Type.TArray<Type.TString>;
         acceptsCommandsFrom: Type.TArray<Type.TString>;
     }>>;
+    authz: Type.TOptional<Type.TObject<{
+        model: Type.TString;
+        relations: Type.TArray<Type.TObject<{
+            type: Type.TString;
+            relation: Type.TString;
+            sensitive: Type.TBoolean;
+        }>>;
+    }>>;
 }>;
 
 // @public
@@ -119,6 +138,7 @@ export function defineService<S extends TObject>(options: DefineServiceOptions<S
 
 // @public (undocumented)
 export interface DefineServiceOptions<S extends TObject> {
+    authz?: AuthzInput;
     // (undocumented)
     config: Omit<LoadConfigOptions<S>, "env"> & {
         env?: LoadConfigOptions<S>["env"];

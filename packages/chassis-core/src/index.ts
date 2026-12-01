@@ -1,7 +1,7 @@
 export { chassisVersion } from "./version.js";
 
 export { DeclarationsV1 } from "./declarations/schema.js";
-export type { EventsDeclaration, EventTypeDeclaration, SubscriptionDeclaration } from "./declarations/schema.js";
+export type { AuthzDeclaration, EventsDeclaration, EventTypeDeclaration, SubscriptionDeclaration } from "./declarations/schema.js";
 export { PLATFORM_INDEX_PATH, readPlatformIndex } from "./platform-index.js";
 export type { PlatformIndex } from "./platform-index.js";
 export { ConfigError, loadConfig, loadConfigOrExit } from "./config/load.js";
@@ -19,6 +19,7 @@ export { DRAIN_DEADLINE_MS, installDrain } from "./lifecycle/drain.js";
 export type { InstallDrainOptions } from "./lifecycle/drain.js";
 export { defineService } from "./define-service.js";
 export type {
+  AuthzInput,
   DefineServiceOptions,
   EventSchema,
   EventsInput,

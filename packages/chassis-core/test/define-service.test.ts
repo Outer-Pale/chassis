@@ -127,3 +127,57 @@ describe("defineService events (D-14, D-20)", () => {
     expect(() => defineService({ ...base, events: bad })).toThrow(/other\.x/);
   });
 });
+
+describe("defineService authz (D-10, D-13, D-28)", () => {
+  const events = {
+    schemaBase: "https://schemas.example.test/sample",
+    aggregates: ["example"],
+    types: [],
+    commands: [],
+    audits: [],
+    subscriptions: [],
+    commandTargets: ["permissions"],
+    acceptsCommandsFrom: [],
+  };
+  const authz = {
+    calls: ["permissions"],
+    model: "src/authz/model.fga",
+    relations: [
+      { type: "sample_example", relation: "viewer", sensitive: false },
+      { type: "sample_example", relation: "owner", sensitive: true },
+    ],
+  };
+  const base = {
+    name: "sample",
+    config: { schema: Type.Object({}), file: cfg("config.yaml") },
+    http: { routes: [] },
+  };
+
+  it("define-service: authz registration exports calls and the authz block", () => {
+    const decl = defineService({ ...base, events, authz }).declarations();
+    expect(decl.calls).toEqual(["permissions"]);
+    expect(decl.authz).toEqual({ model: authz.model, relations: authz.relations });
+    expect(Value.Check(DeclarationsV1, decl)).toBe(true);
+  });
+
+  it("a service without authz exports empty calls and no authz key", () => {
+    const decl = defineService(base).declarations();
+    expect(decl.calls).toEqual([]);
+    expect("authz" in decl).toBe(false);
+  });
+
+  it("authz-without-permissions-target: refuses authz without the permissions command target", () => {
+    const none = { ...events, commandTargets: [] };
+    expect(() => defineService({ ...base, events: none, authz })).toThrow(/authz\(\).*events\(\{ commandTargets \}\)|"permissions" command target/);
+    expect(() => defineService({ ...base, authz })).toThrow(/authz\(\)/);
+  });
+
+  it("exports acceptsOnBehalfOf on a route when declared", () => {
+    const decl = defineService({
+      ...base,
+      http: { routes: [{ method: "POST", path: "/v1/grants", auth: "internal", callers: "service", idempotent: true, acceptsOnBehalfOf: true }] },
+    }).declarations();
+    expect(decl.http.routes[0]?.acceptsOnBehalfOf).toBe(true);
+    expect(Value.Check(DeclarationsV1, decl)).toBe(true);
+  });
+});
