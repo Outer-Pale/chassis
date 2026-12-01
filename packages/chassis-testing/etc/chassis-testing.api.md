@@ -26,6 +26,66 @@ export const ADDITIVE_RULES: readonly string[];
 export function assertOutbox(rows: readonly OutboxRecord[], expected: readonly ExpectedOutbox[]): void;
 
 // @public
+export const AUTHZ_CHECK_NAMES: {
+    readonly relationsDeclared: "authz: relations declare sensitivity";
+    readonly refusalAuditOnce: "authz: one refusal audit per minute";
+    readonly crossTenantNoCall: "authz: cross-tenant check makes no OpenFGA call";
+    readonly callersService: "authz: service route refuses a person";
+    readonly callersPerson: "authz: person route refuses a service";
+};
+
+// @public
+export interface AuthzCheck {
+    // (undocumented)
+    name: string;
+    run(ctx: AuthzCheckContext): Promise<string[]>;
+    // (undocumented)
+    skip?: string;
+}
+
+// @public
+export interface AuthzCheckContext {
+    // (undocumented)
+    call(method: string, url: string, headers: Record<string, string>, payload?: unknown): Promise<{
+        statusCode: number;
+        headers: Record<string, unknown>;
+        body: string;
+    }>;
+    openFgaCalls(): number;
+    readOutbox(): Promise<OutboxRecord[]>;
+    seeded: SeededRows;
+    service: string;
+    token(claims: {
+        tenant: string;
+        sub: string;
+        client_id: string;
+    }): Promise<string>;
+}
+
+// @public
+export function authzChecks(options: ConformanceAuthz): AuthzCheck[];
+
+// @public
+export interface AuthzRelationDeclaration {
+    // (undocumented)
+    relation: string;
+    // (undocumented)
+    sensitive?: unknown;
+    // (undocumented)
+    type: string;
+}
+
+// @public
+export interface AuthzRoute {
+    // (undocumented)
+    method: string;
+    // (undocumented)
+    payload?: unknown;
+    // (undocumented)
+    url: string;
+}
+
+// @public
 export const CHASSIS_GLOBAL_TABLES: readonly string[];
 
 // @public
@@ -39,6 +99,9 @@ export function checkAppRoleNotOwner(admin: ConformanceConnection, appRole: stri
 
 // @public
 export function checkChangeWithoutEventFails(ctx: EventCheckContext, probe: EventProbes["changeWithoutEvent"]): Promise<string[]>;
+
+// @public
+export function checkCrossTenantNoCall(ctx: AuthzCheckContext, route: AuthzRoute): Promise<string[]>;
 
 // @public
 export function checkEnvelopeFromCaller(ctx: EventCheckContext, probe: EventProbes["create"]): Promise<string[]>;
@@ -60,13 +123,25 @@ export function checkIfMatch(ctx: RouteCheckContext, change: {
 export function checkOutboxPrivileges(conn: ConformanceConnection, appRole: string): Promise<string[]>;
 
 // @public
+export function checkPersonRouteRefusesService(ctx: AuthzCheckContext, route: AuthzRoute): Promise<string[]>;
+
+// @public
 export function checkReadSendsEtag(ctx: RouteCheckContext, read: {
     method: string;
     url: string;
 }, seeded: SeededRows): Promise<string[]>;
 
 // @public
+export function checkRefusalAuditOnce(ctx: AuthzCheckContext, route: AuthzRoute): Promise<string[]>;
+
+// @public
+export function checkRelationsDeclared(declaration: ConformanceAuthz["declaration"]): string[];
+
+// @public
 export function checkRouteIdempotency(routes: readonly DeclaredRoute[]): string[];
+
+// @public
+export function checkServiceRouteRefusesPerson(ctx: AuthzCheckContext, route: AuthzRoute): Promise<string[]>;
 
 // @public
 export function checkTenantFirstAndRls(admin: ConformanceConnection, options: TenantFirstOptions): Promise<string[]>;
@@ -87,6 +162,20 @@ export interface ConformanceAggregate {
     create?: ConformanceRoute;
     read: ConformanceRoute;
     table: string;
+}
+
+// @public
+export interface ConformanceAuthz {
+    crossTenantRoute: AuthzRoute;
+    declaration: {
+        relations: readonly AuthzRelationDeclaration[];
+    } | undefined;
+    fakeOpenFga(): {
+        requests(): readonly unknown[];
+    };
+    personRoute?: AuthzRoute;
+    refusedRoute: AuthzRoute;
+    serviceRoute?: AuthzRoute;
 }
 
 // @public
@@ -120,6 +209,7 @@ export interface ConformanceEvents {
 // @public (undocumented)
 export interface ConformanceOptions {
     aggregate?: ConformanceAggregate;
+    authz?: ConformanceAuthz;
     database?: ConformanceDatabase;
     events?: ConformanceEvents;
     // (undocumented)

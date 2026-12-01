@@ -27,6 +27,7 @@ import {
   type ConformanceEvents,
   type EventCheckContext,
 } from "./conformance-events.js";
+import { authzChecks, type AuthzCheckContext, type ConformanceAuthz } from "./conformance-authz.js";
 
 /** The part of a Fastify instance the suite uses. */
 export interface InjectableService {
@@ -108,6 +109,12 @@ export interface ConformanceOptions {
    * Omitted, none of them run, so a service without events is unaffected.
    */
   events?: ConformanceEvents;
+  /**
+   * With `database` and `aggregate`, adds `authz: relations declare sensitivity`, `authz: one refusal audit per minute`,
+   * `authz: cross-tenant check makes no OpenFGA call`, `authz: service route refuses a person` and
+   * `authz: person route refuses a service` (CONTEXT D-32). Omitted, none of them run.
+   */
+  authz?: ConformanceAuthz;
 }
 
 /** Every Problem `type` starts with this (D-09). Written out here on purpose: a changed base fails the suite. */
@@ -308,6 +315,23 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
       vitestIt("events: change without event fails commit", async () => {
         expect(await checkChangeWithoutEventFails(eventContext(), (ctx) => events.probes.changeWithoutEvent(ctx))).toEqual([]);
       });
+    }
+
+    const authz = options.authz;
+    if (authz !== undefined) {
+      if (database === undefined || aggregate === undefined) throw new Error("conformance: the authz checks need the database and aggregate options");
+      const authzContext = (): AuthzCheckContext => ({
+        service: service.name,
+        call: (method, url, headers, payload) => theApp().inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) }),
+        token: (claims) => mintInternalToken({ aud: audience, ...claims }, { jwks: theJwks() }),
+        readOutbox: () => readOutboxAs(theConns().superuser),
+        openFgaCalls: () => authz.fakeOpenFga().requests().length,
+        seeded: theSeeded(),
+      });
+      for (const check of authzChecks(authz)) {
+        if (check.skip !== undefined) vitestIt.skip(`${check.name} (skipped: ${check.skip})`, () => undefined);
+        else vitestIt(check.name, async () => expect(await check.run(authzContext())).toEqual([]));
+      }
     }
 
     if (service.routes !== undefined) {
