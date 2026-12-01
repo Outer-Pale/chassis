@@ -10,6 +10,9 @@ import type { HandlerRegistration, LoopLogger, LoopStep, RawRecord, ResolvedHand
 import { loadSchemas } from "./schemas.js";
 import type { InstalledSchema } from "./schemas.js";
 import type { RecordPosition } from "./delivery.js";
+import { observeParked } from "./metrics.js";
+import { createRetrier, realClock } from "./retry.js";
+import type { RetryOptions } from "./retry.js";
 
 export type { ConsumedMessage, Handler, HandlerRegistration } from "./loop.js";
 
@@ -42,6 +45,8 @@ export interface SubscribeOptions {
   reportLogger?: ChassisLogger;
   /** How long a failing record waits before it is tried again. Default 1000 ms. */
   retryDelayMs?: number;
+  /** The clock and random source of the retry schedule for parked keys (1 s, 5 s, 30 s, 2 min, with jitter). Defaults are real; tests inject their own. */
+  retries?: RetryOptions;
 }
 
 export interface Subscription {
@@ -115,6 +120,21 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
   const consumer = new Consumer({ ...connection, groupId: options.subscriber });
   hooks.onConsumer?.(consumer);
   const reportLogger = options.reportLogger;
+  const report =
+    reportLogger === undefined
+      ? undefined
+      : (error: unknown, event: string, envelope: Envelope): void =>
+          reportException(reportLogger, error, { event, contextKind: "message", tenant: envelope.tenantid, correlationId: envelope.correlationid });
+  const retrier = createRetrier({
+    db: options.db,
+    subscriber: options.subscriber,
+    handlers,
+    logger,
+    ...(report === undefined ? {} : { report }),
+    clock: options.retries?.clock ?? realClock,
+    random: options.retries?.random ?? Math.random,
+  });
+  let unobserve: (() => void) | undefined;
 
   let stopping = false;
   let wake: (() => void) | undefined;
@@ -148,12 +168,8 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
             logger,
             sleep,
             retryDelayMs: options.retryDelayMs ?? 1000,
-            ...(reportLogger === undefined
-              ? {}
-              : {
-                  report: (error: unknown, event: string, envelope: Envelope): void =>
-                    reportException(reportLogger, error, { event, contextKind: "message", tenant: envelope.tenantid, correlationId: envelope.correlationid }),
-                }),
+            ...(report === undefined ? {} : { report }),
+            onParked: (key: string) => retrier.notifyParked(key),
             isStopping: () => stopping,
             ...(hooks.onAfterDbCommit === undefined ? {} : { onAfterDbCommit: hooks.onAfterDbCommit }),
           },
@@ -185,6 +201,9 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
         sessionTimeout: hooks.sessionTimeoutMs ?? 30_000,
         heartbeatInterval: hooks.heartbeatIntervalMs ?? 3_000,
       });
+      unobserve = observeParked(options.db, options.subscriber);
+      // P-11: keys parked as an unknown command type are tried first, before any new record is read.
+      await retrier.start();
       void run();
     },
     async stop() {
@@ -196,6 +215,9 @@ export function subscribeWith(options: SubscribeOptions, hooks: SubscribeTestHoo
         // already closed
       }
       await closed;
+      unobserve?.();
+      unobserve = undefined;
+      await retrier.stop();
     },
   };
 }

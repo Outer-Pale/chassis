@@ -6,7 +6,7 @@ import { countDelivery } from "./delivery.js";
 import type { RecordPosition } from "./delivery.js";
 import { alreadyHandled, clearDelivery, recordHandled } from "./inbox.js";
 import { keyLock } from "./lock.js";
-import { PARK_AT_DELIVERY, isParked, parkInFreshTx, partitionKeyOf, writeParked } from "./park.js";
+import { PARK_AT_DELIVERY, UNKNOWN_COMMAND_ERROR, isParked, parkInFreshTx, partitionKeyOf, writeParked } from "./park.js";
 import type { ParkReason, ParkedRecord } from "./park.js";
 import { messageContext } from "./message-context.js";
 import { parseTopic, senderCheck } from "./checks.js";
@@ -80,6 +80,8 @@ export interface LoopDeps {
   /** Reports one exception for a record at its first park (chassis-core reporter, context kind `message`). */
   readonly report?: (error: unknown, event: string, envelope: Envelope) => void;
   readonly isStopping: () => boolean;
+  /** Called after a record of this partition key was parked (first park or appended behind), so a retry gets scheduled. */
+  readonly onParked?: (partitionKey: string) => void;
   /** Test hook: runs after the database commit and before the offset commit. A throw ends the loop with no offset commit. */
   readonly onAfterDbCommit?: (position: RecordPosition) => void | Promise<void>;
 }
@@ -171,7 +173,7 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
       await clear();
       return "skipped";
     }
-    problem = { reason: "unknown-command", message: `no handler for command type ${envelope.type}` };
+    problem = { reason: "unknown-command", message: `${UNKNOWN_COMMAND_ERROR} ${envelope.type}` };
   } else {
     // Step 1c: the payload against the highest installed revision of its major.
     deps.onStep?.("schema");
@@ -234,12 +236,14 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
     if (!parked) return "duplicate";
     deps.logger.warn("record parked", { code: CODE_OF["handler-failed"], reason: "handler-failed", ...ids });
     deps.report?.(failure, CODE_OF["handler-failed"], envelope);
+    deps.onParked?.(partitionKey);
     return "parked";
   }
   if (typeof outcome === "string") return outcome;
   deps.logger.warn("record parked", { code: CODE_OF[outcome!.reason], reason: outcome!.reason, ...ids });
   // One exception report at the first park of a record; a record appended behind another is not a new failure.
   if (outcome!.reason !== "behind") deps.report?.(new Error(outcome!.message), CODE_OF[outcome!.reason], envelope);
+  deps.onParked?.(partitionKey);
   return "parked";
 }
 

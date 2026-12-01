@@ -14,6 +14,7 @@ import type { EventsTrx } from "../src/index.js";
 import { subscribeWith } from "../src/consumer/subscribe.js";
 import type { SubscribeTestHooks } from "../src/consumer/subscribe.js";
 import type { Handler, Subscription } from "../src/consumer/subscribe.js";
+import { manualClock } from "./helpers/clock.js";
 import { makeEnvelope, produce } from "./helpers/produce.js";
 
 const examples = defineAggregate({ type: "example", table: "examples" });
@@ -74,7 +75,7 @@ async function fresh(): Promise<{ topic: string; subscriber: string; tenant: str
 
 function start(subscriber: string, topic: string, handlers: Record<string, Handler>, hooks: SubscribeTestHooks = {}): Promise<Subscription> {
   const registrations = Object.entries(handlers).map(([type, handle]) => ({ topic, type, handle, schemas: schemasDir }));
-  const sub = subscribeWith({ db, subscriber, topics: [topic], handlers: registrations, kafka: { brokers: [kafka.bootstrap] }, retryDelayMs: 50 }, hooks);
+  const sub = subscribeWith({ db, subscriber, topics: [topic], handlers: registrations, kafka: { brokers: [kafka.bootstrap] }, retryDelayMs: 50, retries: { clock: manualClock() } }, hooks);
   subs.push(sub);
   return sub.start().then(() => sub);
 }
