@@ -16,6 +16,17 @@ import {
   type RouteCheckContext,
   type SeededRows,
 } from "./conformance-tenancy.js";
+import {
+  EVENT_CALLER,
+  checkChangeWithoutEventFails,
+  checkEnvelopeFromCaller,
+  checkEventTables,
+  checkOutboxPrivileges,
+  checkUndeclaredTypeRefused,
+  readOutboxAs,
+  type ConformanceEvents,
+  type EventCheckContext,
+} from "./conformance-events.js";
 
 /** The part of a Fastify instance the suite uses. */
 export interface InjectableService {
@@ -91,6 +102,12 @@ export interface ConformanceOptions {
   database?: ConformanceDatabase;
   /** With `database`, adds `tenancy: forgetful query sees one tenant`, `tenancy: another tenant's row is 404`, `etag: read sends ETag` and `etag: If-Match 428 and 412`. */
   aggregate?: ConformanceAggregate;
+  /**
+   * With `database`, adds `events: chassis tables match the design`, `events: app role cannot rewrite the outbox`,
+   * `events: undeclared type refused at write`, `events: envelope from the caller` and `events: change without event fails commit`.
+   * Omitted, none of them run, so a service without events is unaffected.
+   */
+  events?: ConformanceEvents;
 }
 
 /** Every Problem `type` starts with this (D-09). Written out here on purpose: a changed base fails the suite. */
@@ -266,6 +283,30 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
 
       vitestIt("etag: If-Match 428 and 412", async () => {
         expect(await checkIfMatch(routeContext(), aggregate.change, theSeeded())).toEqual([]);
+      });
+    }
+
+    const events = options.events;
+    if (events !== undefined) {
+      const eventContext = (): EventCheckContext => ({ caller: EVENT_CALLER, readOutbox: () => readOutboxAs(theConns().superuser) });
+      vitestIt("events: chassis tables match the design", async () => {
+        expect(await checkEventTables(theConns().superuser)).toEqual([]);
+      });
+
+      vitestIt("events: app role cannot rewrite the outbox", async () => {
+        expect(await checkOutboxPrivileges(theConns().superuser, theConns().app.user)).toEqual([]);
+      });
+
+      vitestIt("events: undeclared type refused at write", async () => {
+        expect(await checkUndeclaredTypeRefused(eventContext(), (ctx) => events.probes.writeUndeclared(ctx))).toEqual([]);
+      });
+
+      vitestIt("events: envelope from the caller", async () => {
+        expect(await checkEnvelopeFromCaller(eventContext(), (ctx) => events.probes.create(ctx))).toEqual([]);
+      });
+
+      vitestIt("events: change without event fails commit", async () => {
+        expect(await checkChangeWithoutEventFails(eventContext(), (ctx) => events.probes.changeWithoutEvent(ctx))).toEqual([]);
       });
     }
 

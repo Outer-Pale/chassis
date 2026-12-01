@@ -31,3 +31,14 @@ export { assertOutbox, readOutbox } from "./outbox-assert.js";
 export type { ExpectedOutbox, OutboxAdmin, OutboxQueryClient, OutboxRecord } from "./outbox-assert.js";
 export { startTestKafka } from "./kafka.js";
 export type { TestKafka } from "./kafka.js";
+export {
+  EVENT_CALLER,
+  EXPECTED_EVENT_TABLES,
+  checkChangeWithoutEventFails,
+  checkEnvelopeFromCaller,
+  checkEventTables,
+  checkOutboxPrivileges,
+  checkUndeclaredTypeRefused,
+  readOutboxAs,
+} from "./conformance-events.js";
+export type { ConformanceEvents, EventCaller, EventCheckContext, EventProbeContext, EventProbes } from "./conformance-events.js";
