@@ -2,7 +2,7 @@
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
 
--- The example aggregate. Every tenant-owned table has `tenant_id text not null` first in its primary key,
+-- The example aggregate. Every tenant-owned table has a text tenant_id first in its primary key,
 -- row-level security, and the tenant policy, all in the migration that creates it.
 create table examples (
   tenant_id text not null,
