@@ -3,7 +3,12 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OutboundUnavailable, UpstreamError, createOutbound } from "../src/index.js";
-import type { BreakerReport, Outbound } from "../src/index.js";
+import type { BreakerReport, Outbound, OutboundSettingsType } from "../src/index.js";
+import { TARGET_DEFAULTS } from "../src/outbound/config.js";
+
+/** The breaker cases count single calls, so retries are off here; outbound-retry covers them. */
+const noRetries = { ...TARGET_DEFAULTS, retries: 0 };
+const settings: OutboundSettingsType = { default: noRetries, openfga: noRetries, permissions: noRetries, edgeAuth: noRetries };
 
 interface Rig {
   outbound: Outbound;
@@ -33,6 +38,7 @@ async function rig(): Promise<Rig & { other: { status: { value: number }; counte
   const reports: BreakerReport[] = [];
   const outbound = createOutbound({
     targets: { a: { url: await startServer(status, counter) }, b: { url: await startServer(other.status, other.counter) } },
+    settings,
     report: (r) => reports.push(r),
   });
   outbounds.push(outbound);
@@ -126,7 +132,7 @@ describe("outbound-breaker (finding S-1)", () => {
   it("counts network errors and 502, 503, 504", async () => {
     const r = await rig();
     for (const code of [502, 503, 504]) expect(await attempt(r, code)).toBe("UpstreamError");
-    const dead = createOutbound({ targets: { gone: { url: "http://127.0.0.1:1" } }, report: () => {} });
+    const dead = createOutbound({ targets: { gone: { url: "http://127.0.0.1:1" } }, settings, report: () => {} });
     outbounds.push(dead);
     await expect(dead.request("gone", { method: "GET", path: "/", remainingMs: 1_000 })).rejects.toBeInstanceOf(UpstreamError);
   });
