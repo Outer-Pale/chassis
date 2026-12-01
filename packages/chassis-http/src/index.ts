@@ -22,6 +22,8 @@ export {
 } from "./auth/claims.js";
 export { INTERNAL_TOKEN_HEADER, createInternalTokenVerifier, internalTokenHook } from "./auth/verify.js";
 export type { Caller, VerifierOptions } from "./auth/verify.js";
+export { ON_BEHALF_OF, isServiceCaller } from "./auth/callers.js";
+export type { OnBehalfOf } from "./auth/callers.js";
 export { buildOpenApi, exportOpenApi, renderOpenApi } from "./openapi-export.js";
 export type { OpenApiInput } from "./openapi-export.js";
 export { CHASSIS_DEADLINE, deadlineSpent, installDeadline, requestSignal } from "./deadline.js";
