@@ -204,7 +204,11 @@ catalogs:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 5.9.3
 
   packages/chassis-core:
     devDependencies:
