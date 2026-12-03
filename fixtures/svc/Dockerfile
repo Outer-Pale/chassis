@@ -1,6 +1,6 @@
 # Fixture service for release.yml (spec REQ-3.3, REQ-3.4). The build context is the repository root.
 # The package token arrives only as the BuildKit secret "npm" and is never written to a layer.
-ARG BASE_IMAGE=gcr.io/distroless/nodejs26-debian13:nonroot@sha256:a84242e747fbb5aaaa0180c273b6f7130ca34b3300082192ef58eea96089eb3c
+ARG BASE_IMAGE=ghcr.io/outer-pale/chassis-base@sha256:c28435683f9605cf596c785ee8b142396a652a0198203772f6b9e1e03c23c1a4
 
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS build
 WORKDIR /app
@@ -12,8 +12,7 @@ RUN --mount=type=secret,id=npm \
     ; status=$? ; rm -f /tmp/npmrc ; exit $status
 COPY fixtures/svc/src ./src
 
-# TODO(02-03): replace the default BASE_IMAGE above with ghcr.io/outer-pale/chassis-base@sha256:<digest>
-# once the tag v0.1.0 has produced it (the upstream distroless digest stands in until then).
+# BASE_IMAGE defaults to the chassis base image built and signed by base-image.yml from tag v0.1.8.
 FROM ${BASE_IMAGE}
 WORKDIR /app
 COPY --from=build /app/package.json ./package.json
