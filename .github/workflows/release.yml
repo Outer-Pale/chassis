@@ -30,9 +30,17 @@ on:
         type: string
         default: "@outer-pale/*"
       working-directory:
-        description: Directory holding the package.json, lockfile, and the check and test scripts.
+        description: Directory holding the lockfile and contracts/; the package itself unless service-directory is set.
         type: string
         default: "."
+      service-directory:
+        description: For a pnpm workspace, the service package's directory, relative to working-directory. It holds the check and test scripts, and the exports run from it.
+        type: string
+        default: "."
+      routes:
+        description: The service's routes module, relative to service-directory (chassis openapi export --routes).
+        type: string
+        default: src/routes.ts
       publish:
         description: Push by digest, sign and attest. When false the image is only built and checked.
         type: boolean
@@ -138,6 +146,7 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     env:
       NODE_AUTH_TOKEN: ${{ secrets.package-token }}
+      SERVICE_DIR: ${{ inputs.service-directory }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,15 +161,15 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: The caller has a check script and a test script
         run: |
-          jq -e '.scripts.check and .scripts.test' package.json >/dev/null \
-            || { echo "::error::package.json needs both a check and a test script; a caller without tests does not pass"; exit 1; }
+          jq -e '.scripts.check and .scripts.test' "$SERVICE_DIR/package.json" >/dev/null \
+            || { echo "::error::$SERVICE_DIR/package.json needs both a check and a test script; a caller without tests does not pass"; exit 1; }
       - name: Build, when the caller has a build script
         run: |
-          if jq -e '.scripts.build' package.json >/dev/null; then pnpm build; fi
+          if jq -e '.scripts.build' "$SERVICE_DIR/package.json" >/dev/null; then pnpm --dir "$SERVICE_DIR" build; fi
       - name: Check
-        run: pnpm check
+        run: pnpm --dir "$SERVICE_DIR" check
       - name: Test
-        run: pnpm test
+        run: pnpm --dir "$SERVICE_DIR" test
 
   contract:
     needs: verify
@@ -178,6 +187,8 @@ jobs:
       SPECTRAL_VERSION: 6.17.1
       OASDIFF_VERSION: v1.41.0
       CONTRACT: ${{ inputs.contract }}
+      SERVICE_DIR: ${{ inputs.service-directory }}
+      ROUTES: ${{ inputs.routes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.CONTRACT == 'true'
@@ -199,8 +210,10 @@ jobs:
         if: env.CONTRACT == 'true'
         run: |
           set -euo pipefail
-          pnpm exec chassis openapi export
-          pnpm exec chassis declarations export
+          # The exports run from the service package (its chassis CLI and its modules) and write to contracts/ here.
+          out="$PWD/contracts"
+          (cd "$SERVICE_DIR" && pnpm exec chassis openapi export --routes "$ROUTES" --out "$out")
+          (cd "$SERVICE_DIR" && pnpm exec chassis declarations export --out "$out")
           if [ -n "$(git status --porcelain -- contracts)" ]; then
             git status --short -- contracts
             git diff -- contracts
@@ -230,7 +243,7 @@ jobs:
         if: env.CONTRACT == 'true'
         run: |
           set -euo pipefail
-          ruleset=$(node -p "require.resolve('@outer-pale/chassis-http/contract/spectral.yaml')")
+          ruleset=$(cd "$SERVICE_DIR" && node -p "require.resolve('@outer-pale/chassis-http/contract/spectral.yaml')")
           # npm, not pnpm: the pnpm trust policy of a project refuses rollup 2, which Spectral's own dependencies use.
           npm install --prefix "$RUNNER_TEMP/spectral" --ignore-scripts --no-audit --no-fund "@stoplight/spectral-cli@$SPECTRAL_VERSION"
           "$RUNNER_TEMP/spectral/node_modules/.bin/spectral" lint contracts/*/openapi.yaml --ruleset "$ruleset" --fail-severity error
@@ -242,12 +255,15 @@ jobs:
           base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
           [ -n "$base" ] || base=origin/main
           echo "comparing against $base"
-          BASE_REF="$base" node --input-type=module -e '
+          # Run from the service package, which resolves chassis-testing; the contracts are read from here.
+          root="$PWD"
+          cd "$SERVICE_DIR"
+          ROOT="$root" BASE_REF="$base" node --input-type=module -e '
             import { existsSync, readdirSync } from "node:fs";
             import { schemaGates } from "@outer-pale/chassis-testing";
             let bad = false;
-            for (const svc of readdirSync("contracts")) {
-              const dir = "contracts/" + svc + "/schemas";
+            for (const svc of readdirSync(process.env.ROOT + "/contracts")) {
+              const dir = process.env.ROOT + "/contracts/" + svc + "/schemas";
               if (!existsSync(dir)) continue;
               for (const f of schemaGates({ dir, baseRef: process.env.BASE_REF }).findings) {
                 console.log(dir + "/" + f.file + ": " + f.gate + ": " + f.message);
