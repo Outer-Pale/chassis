@@ -255,6 +255,10 @@ jobs:
           base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
           [ -n "$base" ] || base=origin/main
           echo "comparing against $base"
+          if ! compgen -G "contracts/*/schemas" >/dev/null; then
+            echo "no contracts/*/schemas: no event schema revisions to check"
+            exit 0
+          fi
           # Run from the service package, which resolves chassis-testing; the contracts are read from here.
           root="$PWD"
           cd "$SERVICE_DIR"
