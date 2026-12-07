@@ -115,6 +115,10 @@ jobs:
           expect_red "spectral: time without date-time" "chassis-time-format" lint fixtures/contract/broken/time-without-date-time.yaml
           expect_red "spectral: list without pagination parameters" "chassis-list-pagination" lint fixtures/contract/broken/no-pagination-parameters.yaml
           expect_red "spectral: path without a major version" "chassis-path-major" lint fixtures/contract/broken/no-path-major.yaml
+          # A /.well-known/ path (RFC 8615) is the one exception to the major version, and must stay green.
+          if ! out=$(lint fixtures/contract/well-known-path.yaml 2>&1); then
+            printf '%s\n' "$out"; echo "::error::spectral: a /.well-known/ path must pass chassis-path-major"; fail=1
+          fi
           # 8. The event schema changed and the committed asyncapi.yaml was not regenerated: the export diff names it.
           # shellcheck disable=SC2329
           decl_drift_gate() {
