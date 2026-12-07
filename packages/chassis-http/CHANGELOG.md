@@ -1,5 +1,13 @@
 # @outer-pale/chassis-http
 
+## 0.1.9
+
+### Patch Changes
+
+- The `chassis-path-major` OpenAPI rule accepts `/.well-known/` paths (RFC 8615), such as edge-auth's `/.well-known/jwks.json`, as well as `/v<n>/` paths.
+- @outer-pale/chassis-core@0.1.9
+  - @outer-pale/chassis-db@0.1.9
+
 ## 0.1.8
 
 ### Patch Changes

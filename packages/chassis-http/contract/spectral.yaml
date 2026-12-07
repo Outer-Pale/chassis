@@ -2,15 +2,16 @@
 # Shipped in @outer-pale/chassis-http, so a service always lints with the ruleset of the chassis it uses.
 rules:
   chassis-path-major:
-    description: Every path starts with its major version, /v<n>/.
-    message: "{{property}} must start with /v<n>/ (ADR 0023)"
+    description: Every path starts with its major version, /v<n>/, except /.well-known/ paths (RFC 8615), whose names
+      are fixed by the standard that defines them and are not part of the versioned API.
+    message: "{{property}} must start with /v<n>/ (ADR 0023) or be a /.well-known/ path"
     severity: error
     given: $.paths
     then:
       field: "@key"
       function: pattern
       functionOptions:
-        match: "^/v[0-9]+/"
+        match: "^(/v[0-9]+/|/\\.well-known/)"
 
   chassis-problem-default-response:
     description: Every operation has a default response that is a Problem (application/problem+json with the Problem schema).

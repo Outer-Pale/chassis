@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-db",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Chassis database: tenant-scoped transactions and migrations.",
   "type": "module",
   "license": "UNLICENSED",
