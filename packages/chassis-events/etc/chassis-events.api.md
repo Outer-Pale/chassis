@@ -165,7 +165,7 @@ export const EnvelopeSchema: Type.TObject<{
     time: Type.TString;
     dataschema: Type.TString;
     tenantid: Type.TString;
-    aggregateversion: Type.TInteger;
+    aggregateversion: Type.TOptional<Type.TInteger>;
     correlationid: Type.TString;
     causationid: Type.TOptional<Type.TString>;
     traceparent: Type.TOptional<Type.TString>;
@@ -419,7 +419,7 @@ export type ParsedType = {
 export function parseType(ceType: string): ParsedType | undefined;
 
 // @public
-export function readHeaders(headers: Map<Buffer, Buffer>): ReadHeadersResult;
+export function readHeaders(headers: ReadonlyMap<Buffer, Buffer | null | undefined>, topic?: string): ReadHeadersResult;
 
 // @public (undocumented)
 export type ReadHeadersResult = {

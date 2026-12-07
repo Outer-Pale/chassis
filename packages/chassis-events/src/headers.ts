@@ -2,6 +2,8 @@ import Value from "typebox/value";
 import { EnvelopeSchema, type Envelope } from "./envelope.js";
 
 const REQUIRED = Object.keys(EnvelopeSchema.properties).filter((k) => EnvelopeSchema.required.includes(k as never));
+/** Commands and audit records carry no `aggregateversion`; every other record must (ADR 0012, required per kind). */
+const NO_VERSION_TOPIC = /^(cmd|audit)\./;
 const ATTRIBUTES = Object.keys(EnvelopeSchema.properties);
 
 export type HeaderRecord = Record<string, string>;
@@ -25,12 +27,17 @@ export function toKafkaHeaders(record: HeaderRecord): Map<Buffer, Buffer> {
   return new Map(Object.entries(record).map(([k, v]) => [Buffer.from(k), Buffer.from(v)]));
 }
 
-/** Reads the envelope from consumed headers, validating it with the envelope schema. */
-export function readHeaders(headers: Map<Buffer, Buffer>): ReadHeadersResult {
+/**
+ * Reads the envelope from consumed headers, validating it with the envelope schema. A header with no value is absent:
+ * Debezium writes a null column as one, and the Kafka client delivers its value as `undefined`. `aggregateversion` is
+ * required unless `topic` is a command or audit topic.
+ */
+export function readHeaders(headers: ReadonlyMap<Buffer, Buffer | null | undefined>, topic?: string): ReadHeadersResult {
   const raw: Record<string, string> = {};
-  for (const [k, v] of headers) raw[k.toString("utf8")] = v.toString("utf8");
+  for (const [k, v] of headers) if (v != null) raw[k.toString("utf8")] = v.toString("utf8");
 
-  const missing = REQUIRED.filter((key) => raw[`ce_${key}`] === undefined).map((key) => `ce_${key}`);
+  const required = topic !== undefined && NO_VERSION_TOPIC.test(topic) ? REQUIRED : [...REQUIRED, "aggregateversion"];
+  const missing = required.filter((key) => raw[`ce_${key}`] === undefined).map((key) => `ce_${key}`);
   if (missing.length > 0) return { ok: false, missing, invalid: [] };
 
   const candidate: Record<string, unknown> = {};

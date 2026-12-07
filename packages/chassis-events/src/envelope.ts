@@ -14,7 +14,8 @@ export const EnvelopeSchema = Type.Object({
   time: Type.String({ minLength: 1, format: "date-time" }),
   dataschema: Type.String({ minLength: 1, format: "uri" }),
   tenantid: Type.String({ minLength: 1 }),
-  aggregateversion: Type.Integer({ minimum: 0 }),
+  /** Required on an event; a command or audit record carries none (ADR 0012, required per kind). See `readHeaders`. */
+  aggregateversion: Type.Optional(Type.Integer({ minimum: 0 })),
   correlationid: Type.String({ minLength: 1 }),
   causationid: Type.Optional(Type.String({ minLength: 1 })),
   traceparent: Type.Optional(Type.String({ minLength: 1 })),

@@ -171,7 +171,7 @@ export function createRetrier(deps: RetrierDeps): Retrier {
   async function attemptHead(key: string): Promise<Attempt> {
     const head = await readHead(key);
     if (head === undefined) return { kind: "empty" };
-    const read = readHeaders(toKafkaHeaders(head.headers));
+    const read = readHeaders(toKafkaHeaders(head.headers), head.topic);
     if (!read.ok) throw new Error(`parked record at ${head.topic}/${head.partition}/${head.offset} has unreadable headers`);
     const envelope = read.envelope;
     const resolved = deps.handlers.get(handlerKey(head.topic, envelope.type));
