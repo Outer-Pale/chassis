@@ -1,5 +1,13 @@
 # @outer-pale/chassis-http
 
+## 0.1.10
+
+### Patch Changes
+
+- `chassis-camel-case-properties` accepts the OAuth 2 token response names `access_token`, `token_type` and `expires_in` (RFC 6749 5.1), which `edge-auth`'s `/v1/service-tokens` returns and the chassis token source reads. Every other snake_case property is still an error.
+- @outer-pale/chassis-core@0.1.10
+  - @outer-pale/chassis-db@0.1.10
+
 ## 0.1.9
 
 ### Patch Changes

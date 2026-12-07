@@ -73,10 +73,10 @@ rules:
             - contains: { type: object, required: [name, in], properties: { name: { const: pageToken }, in: { const: query } } }
 
   chassis-camel-case-properties:
-    description: JSON property names are camelCase (ADR 0023).
-    message: "{{property}} is not camelCase"
+    description: JSON property names are camelCase (ADR 0023), except the OAuth 2 token response names (RFC 6749 5.1).
+    message: "{{property}} is not camelCase (only access_token, token_type and expires_in may be snake_case)"
     severity: error
-    given: "$..properties[*]~"
+    given: "$..properties[?(@property !== 'access_token' && @property !== 'token_type' && @property !== 'expires_in')]~"
     then:
       function: casing
       functionOptions:

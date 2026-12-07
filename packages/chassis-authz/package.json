@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-authz",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "Chassis authorization: permission checks.",
   "type": "module",
   "license": "UNLICENSED",

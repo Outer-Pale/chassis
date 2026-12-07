@@ -119,6 +119,10 @@ jobs:
           if ! out=$(lint fixtures/contract/well-known-path.yaml 2>&1); then
             printf '%s\n' "$out"; echo "::error::spectral: a /.well-known/ path must pass chassis-path-major"; fail=1
           fi
+          # The OAuth 2 token response names (RFC 6749 5.1) are the one exception to camelCase, and must stay green.
+          if ! out=$(lint fixtures/contract/oauth-token-response.yaml 2>&1); then
+            printf '%s\n' "$out"; echo "::error::spectral: access_token, token_type and expires_in must pass chassis-camel-case-properties"; fail=1
+          fi
           # 8. The event schema changed and the committed asyncapi.yaml was not regenerated: the export diff names it.
           # shellcheck disable=SC2329
           decl_drift_gate() {
