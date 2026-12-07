@@ -14,7 +14,7 @@ function parentOf(traceparent: string | undefined): SpanContext | undefined {
 }
 
 function headerOf(record: RawRecord, name: string): string | undefined {
-  for (const [k, v] of record.headers) if (k.toString("utf8") === name) return v.toString("utf8");
+  for (const [k, v] of record.headers) if (k.toString("utf8") === name) return v?.toString("utf8");
   return undefined;
 }
 

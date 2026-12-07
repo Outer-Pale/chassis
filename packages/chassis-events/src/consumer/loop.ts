@@ -37,7 +37,7 @@ export interface RawRecord {
   readonly offset: bigint;
   readonly key?: Buffer | undefined;
   readonly value?: Buffer | undefined;
-  readonly headers: Map<Buffer, Buffer>;
+  readonly headers: Map<Buffer, Buffer | null | undefined>;
   commit(): void | Promise<void>;
 }
 
@@ -143,7 +143,7 @@ const PARK_BACKOFF_MS_MAX = 30_000;
  */
 async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState): Promise<Outcome> {
   const where = { topic: record.topic, partition: record.partition, offset: String(record.offset) };
-  const read = readHeaders(record.headers);
+  const read = readHeaders(record.headers, record.topic);
   if (!read.ok) {
     // No tenant to count or clear a delivery under; ids and codes only, never the payload.
     deps.logger.warn("record dropped", { code: EVENT_CODES.invalidEnvelope, subscriber: deps.subscriber, ...where, missing: read.missing, invalid: read.invalid });

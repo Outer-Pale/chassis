@@ -55,7 +55,7 @@ function bodyOf(record: RawRecord): unknown {
  */
 export async function writeParked(trx: Trx, p: ParkedRecord): Promise<void> {
   const headers: Record<string, string> = {};
-  for (const [name, value] of p.record.headers) headers[name.toString("utf8")] = value.toString("utf8");
+  for (const [name, value] of p.record.headers) if (value != null) headers[name.toString("utf8")] = value.toString("utf8");
   await sql`
     insert into chassis_parked (subscriber, partition_key, topic, kafka_partition, kafka_offset, headers, body, attempts, last_error)
     values (${p.at.subscriber}, ${p.partitionKey}, ${p.at.topic}, ${p.at.partition}, ${p.at.offset.toString()},

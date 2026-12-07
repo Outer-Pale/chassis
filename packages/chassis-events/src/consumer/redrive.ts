@@ -69,7 +69,7 @@ export async function readParkedHead(db: Db, subscriber: string, key: string): P
 
 /** The envelope of a parked row, from the headers stored when it was parked. */
 export function envelopeOfParked(row: ParkedRow): Envelope {
-  const read = readHeaders(toKafkaHeaders(row.headers));
+  const read = readHeaders(toKafkaHeaders(row.headers), row.topic);
   if (!read.ok) throw new Error(`parked record at ${row.topic}/${row.partition}/${row.offset} has unreadable headers`);
   return read.envelope;
 }

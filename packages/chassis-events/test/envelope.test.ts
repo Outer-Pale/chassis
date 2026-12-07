@@ -74,6 +74,25 @@ describe("headers", () => {
     expect(ok.ok && ok.envelope.aggregateversion).toBe(12);
   });
 
+  it("headers: a header with no value (Debezium's null column, delivered as undefined or null) is absent", () => {
+    const map = new Map<Buffer, Buffer | null | undefined>(toKafkaHeaders(buildHeaders(sampleEnvelope)));
+    map.set(Buffer.from("ce_causationid"), undefined);
+    map.set(Buffer.from("ce_traceparent"), null);
+    expect(readHeaders(map)).toEqual({ ok: true, envelope: sampleEnvelope });
+  });
+
+  it("headers: aggregateversion is required on an event topic only (ADR 0012, required per kind)", () => {
+    const { aggregateversion: _v, ...command } = sampleEnvelope;
+    // Buffer keys compare by identity, so the header is left out of the map and added with no value.
+    const { ce_aggregateversion: _h, ...rest } = buildHeaders(sampleEnvelope);
+    const map = new Map<Buffer, Buffer | null | undefined>(toKafkaHeaders(rest));
+    map.set(Buffer.from("ce_aggregateversion"), undefined);
+    expect(readHeaders(map, "cmd.permissions")).toEqual({ ok: true, envelope: command });
+    expect(readHeaders(map, "audit.sample")).toEqual({ ok: true, envelope: command });
+    expect(readHeaders(map, "ev.sample.example")).toEqual({ ok: false, missing: ["ce_aggregateversion"], invalid: [] });
+    expect(readHeaders(map)).toEqual({ ok: false, missing: ["ce_aggregateversion"], invalid: [] });
+  });
+
   it("headers: unrelated headers are ignored", () => {
     const map = toKafkaHeaders({ ...buildHeaders(sampleEnvelope), "x-other": "1" });
     expect(readHeaders(map).ok).toBe(true);

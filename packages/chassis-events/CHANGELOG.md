@@ -1,5 +1,13 @@
 # @outer-pale/chassis-events
 
+## 0.1.11
+
+### Patch Changes
+
+- The consumer reads a header with no value as absent instead of throwing, and a command or audit record no longer needs `aggregateversion` (ADR 0012, required per kind). Before this, Debezium's null `ce_aggregateversion` on every command made the consumer retry it in place forever.
+- @outer-pale/chassis-core@0.1.11
+  - @outer-pale/chassis-db@0.1.11
+
 ## 0.1.10
 
 ### Patch Changes
