@@ -1,4 +1,6 @@
-import { BrokenCircuitError, SamplingBreaker, circuitBreaker, handleWhen } from "cockatiel";
+import { metrics } from "@opentelemetry/api";
+import type { ObservableResult } from "@opentelemetry/api";
+import { BrokenCircuitError, CircuitState, SamplingBreaker, circuitBreaker, handleWhen } from "cockatiel";
 import type { CircuitBreakerPolicy } from "cockatiel";
 import { TARGET_DEFAULTS } from "./config.js";
 import type { TargetSettingsType } from "./config.js";
@@ -14,7 +16,15 @@ export type OutboundReport = (report: BreakerReport) => void;
 
 export interface S1Breaker {
   readonly policy: CircuitBreakerPolicy;
+  /** Stop reporting this breaker in the state gauge. */
+  stop(): void;
 }
+
+/**
+ * The breaker state gauge, per `target`: 0 closed, 1 open, 2 half-open (a probe may go through). Read by the breaker-open
+ * alert, which must test `!= 0`: a broken target reads 1 for at most `halfOpenAfterMs` per opening, then 2.
+ */
+export const BREAKER_STATE_GAUGE = "chassis.outbound.breaker.state";
 
 /**
  * The breaker of finding S-1 (checkpoint-scenarios S5), on for every target with no switch to turn it off (ADR 0020).
@@ -31,8 +41,23 @@ export function s1Breaker(options: { target: string; report: OutboundReport; set
       breaker: new SamplingBreaker({ threshold: b.threshold, duration: b.windowMs, minimumRps: b.minimumRps }),
     },
   );
-  policy.onBreak(() => options.report({ target: options.target, event: "chassis.outbound.breaker_open" }));
-  return { policy };
+  let openedAt = 0;
+  policy.onBreak(() => {
+    openedAt = Date.now();
+    options.report({ target: options.target, event: "chassis.outbound.breaker_open" });
+  });
+  // cockatiel stays Open until the next call after `halfOpenAfter`; by then a probe would be let through, so read half-open.
+  const gauge = metrics.getMeter("@outer-pale/chassis-core").createObservableGauge(BREAKER_STATE_GAUGE, {
+    description: "Outbound circuit breaker state per target: 0 closed, 1 open, 2 half-open",
+    unit: "{state}",
+  });
+  const observe = (result: ObservableResult): void => {
+    const state = policy.state;
+    const probing = state === CircuitState.HalfOpen || (state === CircuitState.Open && Date.now() - openedAt >= b.halfOpenAfterMs);
+    result.observe(state === CircuitState.Closed ? 0 : probing ? 2 : 1, { target: options.target });
+  };
+  gauge.addCallback(observe);
+  return { policy, stop: () => gauge.removeCallback(observe) };
 }
 
 export function isBrokenCircuit(error: unknown): boolean {

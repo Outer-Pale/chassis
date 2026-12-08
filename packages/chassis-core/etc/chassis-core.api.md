@@ -20,6 +20,9 @@ export type AuthzInput = AuthzDeclaration & {
 };
 
 // @public
+export const BREAKER_STATE_GAUGE = "chassis.outbound.breaker.state";
+
+// @public
 export interface BreakerReport {
     // (undocumented)
     event: "chassis.outbound.breaker_open";

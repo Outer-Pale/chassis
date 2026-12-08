@@ -147,6 +147,7 @@ export function createOutbound(options: CreateOutboundOptions): Outbound {
       }
     },
     async close() {
+      for (const e of entries.values()) e.breaker.stop();
       await Promise.all([...entries.values()].map((e) => e.pool.close()));
     },
   };
