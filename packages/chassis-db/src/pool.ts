@@ -58,6 +58,9 @@ export function createDb<DB = unknown>(opts: CreateDbOptions): Db<DB> {
   });
   // An idle client that errors would otherwise be an unhandled 'error' event and crash the process.
   pool.on("error", opts.onError ?? ((e) => process.stderr.write(`chassis-db: idle client error: ${e.message}\n`)));
+  // A checked-out client has no pool listener: if Postgres drops it between queries (a restart, S5), its 'error'
+  // would crash the process. The error still fails the client's next query, and the pool drops it on release.
+  pool.on("connect", (client) => client.on("error", () => undefined));
   const kysely = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
   const result: Db<DB> = {
     tx: makeTx<DB>(kysely, settings.defaultStatementTimeoutMs, opts.extensions),
