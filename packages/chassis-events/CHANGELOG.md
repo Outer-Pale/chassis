@@ -1,5 +1,16 @@
 # @outer-pale/chassis-events
 
+## 0.1.12
+
+### Patch Changes
+
+- c74c51a: The chassis metric names are settled and listed in `docs/metrics.md`: `http.server.request.duration`, `chassis.outbound.breaker.state`, `chassis.events.parked` (kept as it is) and `chassis.authz.refusals`, with their units, attributes and Prometheus names. A test fails when the table and the instruments in the packages differ (06-03).
+- Updated dependencies [909c818]
+- Updated dependencies [c24f490]
+- Updated dependencies [04f6f69]
+  - @outer-pale/chassis-core@0.1.12
+  - @outer-pale/chassis-db@0.1.12
+
 ## 0.1.11
 
 ### Patch Changes

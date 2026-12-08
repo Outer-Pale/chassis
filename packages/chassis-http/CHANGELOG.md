@@ -1,5 +1,16 @@
 # @outer-pale/chassis-http
 
+## 0.1.12
+
+### Patch Changes
+
+- 04f6f69: Every chassis service now records `http.server.request.duration` (seconds) for each response, with `http.request.method`, `http.response.status_code` and, for a matched route, `http.route` as the route template. A request the client gave up on is recorded with `error.type: aborted` and no status; `/livez` and `/readyz` are left out. The name is exported as `REQUEST_DURATION`. A test pins that a service started with `--import @outer-pale/chassis-core/register` and no `OTEL_METRICS_EXPORTER` sends it over OTLP with its `service.name` (06-01, OPS-01).
+- Updated dependencies [909c818]
+- Updated dependencies [c24f490]
+- Updated dependencies [04f6f69]
+  - @outer-pale/chassis-core@0.1.12
+  - @outer-pale/chassis-db@0.1.12
+
 ## 0.1.11
 
 ### Patch Changes

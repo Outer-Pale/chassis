@@ -1,5 +1,12 @@
 # @outer-pale/chassis-core
 
+## 0.1.12
+
+### Patch Changes
+
+- 909c818: The S-1 breaker now reports its state for each outbound target in the gauge `chassis.outbound.breaker.state` (exported as `BREAKER_STATE_GAUGE`): 0 closed, 1 open, 2 half-open. Once `halfOpenAfterMs` has passed it reads half-open, because the next call would be let through as a probe. The once-per-opening log report is unchanged, and `close()` stops observing the client's targets (06-02, OPS-02).
+- 04f6f69: Every chassis service now records `http.server.request.duration` (seconds) for each response, with `http.request.method`, `http.response.status_code` and, for a matched route, `http.route` as the route template. A request the client gave up on is recorded with `error.type: aborted` and no status; `/livez` and `/readyz` are left out. The name is exported as `REQUEST_DURATION`. A test pins that a service started with `--import @outer-pale/chassis-core/register` and no `OTEL_METRICS_EXPORTER` sends it over OTLP with its `service.name` (06-01, OPS-01).
+
 ## 0.1.11
 
 No changes in this release.
