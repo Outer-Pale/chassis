@@ -11,7 +11,14 @@ export const AUTHZ_CHECK_NAMES = {
   crossTenantNoCall: "authz: cross-tenant check makes no OpenFGA call",
   callersService: "authz: service route refuses a person",
   callersPerson: "authz: person route refuses a service",
+  ownCredentialCannotWrite: "authz: own credential cannot write",
 } as const;
+
+/**
+ * Why `authz: own credential cannot write` is known failing (C0008, "Confirm in the walking skeleton"): an OpenFGA
+ * preshared key grants full read and write, and ruling R-8 accepts that as the skeleton's interim (design-checkpoint §1.3).
+ */
+export const KNOWN_FAILING_R8 = "known failing under R-8: an OpenFGA preshared key grants write";
 
 /** One relation of the exported `authz` block (`declarations().authz.relations`). */
 export interface AuthzRelationDeclaration {
@@ -48,6 +55,11 @@ export interface ConformanceAuthz {
   serviceRoute?: AuthzRoute;
   /** A route declared `callers: "person"`. Absent, its check is skipped with the reason in its name. */
   personRoute?: AuthzRoute;
+  /**
+   * The OpenFGA the service checks against and the credential it holds. A getter, like `fakeOpenFga`. Absent,
+   * `authz: own credential cannot write` is skipped with the reason in its name.
+   */
+  openFgaCredential?(): { url: string; storeId: string; presharedKey: string };
 }
 
 /** What the checks need at run time. */
@@ -69,6 +81,8 @@ export interface AuthzCheckContext {
 export interface AuthzCheck {
   name: string;
   skip?: string;
+  /** Set when the check is expected to fail, with the reason: the suite passes on its failure and reports a pass. */
+  knownFailing?: string;
   /** Returns the failures, each starting with the check's name; an empty list is a pass. */
   run(ctx: AuthzCheckContext): Promise<string[]>;
 }
@@ -134,9 +148,49 @@ export async function checkPersonRouteRefusesService(ctx: AuthzCheckContext, rou
   return res.statusCode === 403 ? [] : [`${name}: ${route.method} ${route.url} answered a service token with ${res.statusCode}, not 403`];
 }
 
+/**
+ * `authz: own credential cannot write`. A tuple write to OpenFGA with the service's own credential is refused (C0008).
+ * The tuple is one of the service's own declared relations for a fresh person and object, so a real OpenFGA accepts it
+ * under the service's model. Known failing under R-8; a write that succeeds is deleted again with the same credential.
+ */
+export async function checkOwnCredentialCannotWrite(
+  credential: { url: string; storeId: string; presharedKey: string },
+  target: { type: string; relation: string },
+): Promise<string[]> {
+  const name = AUTHZ_CHECK_NAMES.ownCredentialCannotWrite;
+  const tuple = { user: `user:${randomUUID()}`, relation: target.relation, object: `${target.type}:${randomUUID()}` };
+  const write = (body: unknown) =>
+    fetch(`${credential.url}/stores/${credential.storeId}/write`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${credential.presharedKey}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const res = await write({ writes: { tuple_keys: [tuple] } });
+  if (res.status === 401 || res.status === 403) return [];
+  if (res.ok) await write({ deletes: { tuple_keys: [tuple] } });
+  return [`${name}: a tuple write with the service's own credential answered ${res.status}, not 401 or 403`];
+}
+
+/**
+ * Runs a known-failing check: its failure is the expected result, so it returns; a check that passes throws, naming the
+ * marker to remove.
+ */
+export async function runKnownFailing(check: AuthzCheck, ctx: AuthzCheckContext): Promise<void> {
+  if ((await check.run(ctx)).length === 0) throw new Error(`${check.name}: unexpectedly passing; remove the known-failing marker (${check.knownFailing ?? ""})`);
+}
+
 /** The authz checks for `options`, in the order the suite runs them (CONTEXT D-32). */
 export function authzChecks(options: ConformanceAuthz): AuthzCheck[] {
   const { serviceRoute, personRoute } = options;
+  const credential = () => {
+    if (options.openFgaCredential === undefined) throw new Error("conformance: no OpenFGA credential");
+    return options.openFgaCredential();
+  };
+  const firstRelation = () => {
+    const relation = options.declaration?.relations[0];
+    if (relation === undefined) throw new Error(`${AUTHZ_CHECK_NAMES.ownCredentialCannotWrite}: the service declares no relation to write`);
+    return relation;
+  };
   return [
     { name: AUTHZ_CHECK_NAMES.relationsDeclared, run: async () => checkRelationsDeclared(options.declaration) },
     { name: AUTHZ_CHECK_NAMES.refusalAuditOnce, run: (ctx) => checkRefusalAuditOnce(ctx, options.refusedRoute) },
@@ -147,5 +201,8 @@ export function authzChecks(options: ConformanceAuthz): AuthzCheck[] {
     personRoute === undefined
       ? { name: AUTHZ_CHECK_NAMES.callersPerson, skip: 'no route declared callers "person" was given', run: async () => [] }
       : { name: AUTHZ_CHECK_NAMES.callersPerson, run: (ctx) => checkPersonRouteRefusesService(ctx, personRoute) },
+    options.openFgaCredential === undefined
+      ? { name: AUTHZ_CHECK_NAMES.ownCredentialCannotWrite, skip: "no OpenFGA credential was given", run: async () => [] }
+      : { name: AUTHZ_CHECK_NAMES.ownCredentialCannotWrite, knownFailing: KNOWN_FAILING_R8, run: () => checkOwnCredentialCannotWrite(credential(), firstRelation()) },
   ];
 }

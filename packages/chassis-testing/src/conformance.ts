@@ -27,7 +27,7 @@ import {
   type ConformanceEvents,
   type EventCheckContext,
 } from "./conformance-events.js";
-import { authzChecks, type AuthzCheckContext, type ConformanceAuthz } from "./conformance-authz.js";
+import { authzChecks, runKnownFailing, type AuthzCheckContext, type ConformanceAuthz } from "./conformance-authz.js";
 
 /** The part of a Fastify instance the suite uses. */
 export interface InjectableService {
@@ -112,7 +112,8 @@ export interface ConformanceOptions {
   /**
    * With `database` and `aggregate`, adds `authz: relations declare sensitivity`, `authz: one refusal audit per minute`,
    * `authz: cross-tenant check makes no OpenFGA call`, `authz: service route refuses a person` and
-   * `authz: person route refuses a service` (CONTEXT D-32). Omitted, none of them run.
+   * `authz: person route refuses a service` (CONTEXT D-32), and `authz: own credential cannot write`, which is
+   * known failing under R-8: it passes the run while it fails, and fails the run once it passes. Omitted, none of them run.
    */
   authz?: ConformanceAuthz;
 }
@@ -329,8 +330,12 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
         seeded: theSeeded(),
       });
       for (const check of authzChecks(authz)) {
+        const known = check.knownFailing;
         if (check.skip !== undefined) vitestIt.skip(`${check.name} (skipped: ${check.skip})`, () => undefined);
-        else vitestIt(check.name, async () => expect(await check.run(authzContext())).toEqual([]));
+        else if (known !== undefined) {
+          // A known failure passes the run and is listed by name; a check that starts passing fails it, so the marker goes.
+          vitestIt(`${check.name} (${known})`, () => runKnownFailing(check, authzContext()));
+        } else vitestIt(check.name, async () => expect(await check.run(authzContext())).toEqual([]));
       }
     }
 

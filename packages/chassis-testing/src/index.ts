@@ -50,9 +50,11 @@ export {
   AUTHZ_CHECK_NAMES,
   authzChecks,
   checkCrossTenantNoCall,
+  checkOwnCredentialCannotWrite,
   checkPersonRouteRefusesService,
   checkRefusalAuditOnce,
   checkRelationsDeclared,
   checkServiceRouteRefusesPerson,
+  KNOWN_FAILING_R8,
 } from "./conformance-authz.js";
 export type { AuthzCheck, AuthzCheckContext, AuthzRelationDeclaration, AuthzRoute, ConformanceAuthz } from "./conformance-authz.js";

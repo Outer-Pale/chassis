@@ -32,10 +32,12 @@ export const AUTHZ_CHECK_NAMES: {
     readonly crossTenantNoCall: "authz: cross-tenant check makes no OpenFGA call";
     readonly callersService: "authz: service route refuses a person";
     readonly callersPerson: "authz: person route refuses a service";
+    readonly ownCredentialCannotWrite: "authz: own credential cannot write";
 };
 
 // @public
 export interface AuthzCheck {
+    knownFailing?: string;
     // (undocumented)
     name: string;
     run(ctx: AuthzCheckContext): Promise<string[]>;
@@ -123,6 +125,16 @@ export function checkIfMatch(ctx: RouteCheckContext, change: {
 export function checkOutboxPrivileges(conn: ConformanceConnection, appRole: string): Promise<string[]>;
 
 // @public
+export function checkOwnCredentialCannotWrite(credential: {
+    url: string;
+    storeId: string;
+    presharedKey: string;
+}, target: {
+    type: string;
+    relation: string;
+}): Promise<string[]>;
+
+// @public
 export function checkPersonRouteRefusesService(ctx: AuthzCheckContext, route: AuthzRoute): Promise<string[]>;
 
 // @public
@@ -172,6 +184,11 @@ export interface ConformanceAuthz {
     } | undefined;
     fakeOpenFga(): {
         requests(): readonly unknown[];
+    };
+    openFgaCredential?(): {
+        url: string;
+        storeId: string;
+        presharedKey: string;
     };
     personRoute?: AuthzRoute;
     refusedRoute: AuthzRoute;
@@ -355,6 +372,9 @@ export interface InjectableService {
         body: string;
     }>;
 }
+
+// @public
+export const KNOWN_FAILING_R8 = "known failing under R-8: an OpenFGA preshared key grants write";
 
 // @public
 export function markedGlobalTables(dir: string): string[];
