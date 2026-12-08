@@ -115,3 +115,36 @@ jobs:
             echo "published-check $spec ok"
           done
           exit $fail
+
+  tag:
+    # Tags the release commit of the version on main once its packages are published and verified, then
+    # builds the base image from that tag. Cloud sessions cannot push tags, so this replaces the hand-pushed tag.
+    # A tag made with GITHUB_TOKEN starts no workflow, so base-image.yml is dispatched on the tag explicitly.
+    needs: verify-published
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag the release commit if the version has no tag, and build the base image from it
+        run: |
+          pkg=packages/chassis-core/package.json
+          version=$(jq -r .version "$pkg")
+          tag="v$version"
+          if gh api "repos/$REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "$tag already exists"; exit 0
+          fi
+          # The first commit whose chassis-core version is this one is the release commit.
+          pattern="\"version\": \"${version//./\\.}\""
+          sha=$(git log --reverse --format=%H -G"$pattern" "$GITHUB_SHA" -- "$pkg" | head -1)
+          [ -n "$sha" ] || { echo "::error::no commit sets $pkg to $version"; exit 1; }
+          echo "tag $tag at $sha"
+          gh api "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$sha" >/dev/null
+          gh workflow run base-image.yml -R "$REPO" --ref "$tag"
