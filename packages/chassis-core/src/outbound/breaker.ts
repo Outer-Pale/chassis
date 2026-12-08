@@ -20,7 +20,10 @@ export interface S1Breaker {
   stop(): void;
 }
 
-/** The breaker state gauge, per `target`: 0 closed, 1 open, 2 half-open (a probe may go through). Read by the breaker-open alert. */
+/**
+ * The breaker state gauge, per `target`: 0 closed, 1 open, 2 half-open (a probe may go through). Read by the breaker-open
+ * alert, which must test `!= 0`: a broken target reads 1 for at most `halfOpenAfterMs` per opening, then 2.
+ */
 export const BREAKER_STATE_GAUGE = "chassis.outbound.breaker.state";
 
 /**
