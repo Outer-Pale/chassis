@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { AUTHZ_CHECK_NAMES, checkOwnCredentialCannotWrite } from "../src/conformance-authz.js";
 import { startTestOpenFga, type TestOpenFga } from "../src/openfga.js";
 
 let fga: TestOpenFga;
@@ -36,4 +37,22 @@ test("openfga: real server answers a check", async () => {
 
   const noKey = await fetch(`${fga.url}/stores/${storeId}/check`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ authorization_model_id: modelId, tuple_key: { user: "user:ann", relation: "viewer", object: "doc:1" } }) });
   expect(noKey.status).toBe(401);
+});
+
+// C0008's "a service's own OpenFGA credential cannot write a tuple" fails on the real server: the preshared key grants
+// write. That is why the conformance suite reports the check as known failing under R-8.
+test("openfga: the preshared key can write a tuple on the real server (R-8 holds)", async () => {
+  const storeId = await fga.createStore("own-credential");
+  await fga.writeModel(storeId, {
+    schema_version: "1.1",
+    type_definitions: [
+      { type: "user" },
+      { type: "doc", relations: { viewer: { this: {} } }, metadata: { relations: { viewer: { directly_related_user_types: [{ type: "user" }] } } } },
+    ],
+  });
+  const credential = { url: fga.url, storeId, presharedKey: fga.presharedKey };
+  expect(await checkOwnCredentialCannotWrite(credential, { type: "doc", relation: "viewer" })).toEqual([
+    `${AUTHZ_CHECK_NAMES.ownCredentialCannotWrite}: a tuple write with the service's own credential answered 200, not 401 or 403`,
+  ]);
+  expect(await checkOwnCredentialCannotWrite({ ...credential, presharedKey: "not-the-key" }, { type: "doc", relation: "viewer" })).toEqual([]);
 });

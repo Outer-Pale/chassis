@@ -6,10 +6,13 @@ import {
   AUTHZ_CHECK_NAMES,
   authzChecks,
   checkCrossTenantNoCall,
+  checkOwnCredentialCannotWrite,
   checkPersonRouteRefusesService,
   checkRefusalAuditOnce,
   checkRelationsDeclared,
   checkServiceRouteRefusesPerson,
+  KNOWN_FAILING_R8,
+  runKnownFailing,
   type AuthzCheckContext,
 } from "../src/conformance-authz.js";
 import { readOutboxAs } from "../src/conformance-events.js";
@@ -53,9 +56,10 @@ describe("authz checks: names and wiring", () => {
   it("authzChecks lists the five checks, skipping a callers check with no route and saying why", () => {
     const options = { declaration: fixtureDeclaration(), fakeOpenFga: () => fake, refusedRoute: FIXTURE_ROUTES.read, crossTenantRoute: FIXTURE_ROUTES.read };
     expect(authzChecks(options).map((c) => c.name)).toEqual(Object.values(AUTHZ_CHECK_NAMES));
-    expect(authzChecks(options).filter((c) => c.skip !== undefined).map((c) => c.name)).toEqual([AUTHZ_CHECK_NAMES.callersService, AUTHZ_CHECK_NAMES.callersPerson]);
-    const full = authzChecks({ ...options, serviceRoute: FIXTURE_ROUTES.serviceOnly, personRoute: FIXTURE_ROUTES.personOnly });
+    expect(authzChecks(options).filter((c) => c.skip !== undefined).map((c) => c.name)).toEqual([AUTHZ_CHECK_NAMES.callersService, AUTHZ_CHECK_NAMES.callersPerson, AUTHZ_CHECK_NAMES.ownCredentialCannotWrite]);
+    const full = authzChecks({ ...options, serviceRoute: FIXTURE_ROUTES.serviceOnly, personRoute: FIXTURE_ROUTES.personOnly, openFgaCredential: () => ({ url: fake.url, storeId: OPENFGA.storeId, presharedKey: OPENFGA.presharedKey }) });
     expect(full.filter((c) => c.skip !== undefined)).toEqual([]);
+    expect(full.filter((c) => c.knownFailing !== undefined).map((c) => [c.name, c.knownFailing])).toEqual([[AUTHZ_CHECK_NAMES.ownCredentialCannotWrite, KNOWN_FAILING_R8]]);
   });
 
   it("chassis-testing does not import chassis-authz (D-08, no workspace cycle)", () => {
@@ -73,6 +77,34 @@ describe("conformance-relations-declared", () => {
   it("conformance-relations-declared: fails on a fixture exporting one without, naming the check and the relation", () => {
     expect(checkRelationsDeclared(brokenDeclaration())).toEqual([`${AUTHZ_CHECK_NAMES.relationsDeclared}: thing#can_share has no sensitive flag`]);
     expect(checkRelationsDeclared(undefined)[0]).toContain(AUTHZ_CHECK_NAMES.relationsDeclared);
+  });
+});
+
+describe("authz: own credential cannot write (known failing under R-8)", () => {
+  const credential = (presharedKey: string) => ({ url: fake.url, storeId: OPENFGA.storeId, presharedKey });
+  const check = (presharedKey: string) => {
+    const found = authzChecks({ declaration: fixtureDeclaration(), fakeOpenFga: () => fake, refusedRoute: FIXTURE_ROUTES.read, crossTenantRoute: FIXTURE_ROUTES.read, openFgaCredential: () => credential(presharedKey) }).find(
+      (c) => c.name === AUTHZ_CHECK_NAMES.ownCredentialCannotWrite,
+    );
+    if (found === undefined) throw new Error("no own-credential check");
+    return found;
+  };
+  const noContext = {} as AuthzCheckContext;
+
+  it("fails, naming the check, when the service's key can write, and deletes the tuple it wrote", async () => {
+    const before = fake.requests().length;
+    expect(await checkOwnCredentialCannotWrite(credential(OPENFGA.presharedKey), { type: "thing", relation: "viewer" })).toEqual([`${AUTHZ_CHECK_NAMES.ownCredentialCannotWrite}: a tuple write with the service's own credential answered 200, not 401 or 403`]);
+    const writes = fake.requests().slice(before).map((r) => Object.keys(r.body as object));
+    expect(writes).toEqual([["writes"], ["deletes"]]);
+  });
+
+  it("the run passes while the check fails: the failure is the expected result under R-8", async () => {
+    await expect(runKnownFailing(check(OPENFGA.presharedKey), noContext)).resolves.toBeUndefined();
+  });
+
+  it("a write that is refused makes the run fail as unexpectedly passing, naming the marker to remove", async () => {
+    expect(await checkOwnCredentialCannotWrite(credential("not-the-key"), { type: "thing", relation: "viewer" })).toEqual([]);
+    await expect(runKnownFailing(check("not-the-key"), noContext)).rejects.toThrow(`${AUTHZ_CHECK_NAMES.ownCredentialCannotWrite}: unexpectedly passing; remove the known-failing marker (${KNOWN_FAILING_R8})`);
   });
 });
 
@@ -163,8 +195,9 @@ describe("with a database", () => {
       crossTenantRoute: FIXTURE_ROUTES.read,
       serviceRoute: FIXTURE_ROUTES.serviceOnly,
       personRoute: FIXTURE_ROUTES.personOnly,
+      openFgaCredential: () => ({ url: fake.url, storeId: OPENFGA.storeId, presharedKey: OPENFGA.presharedKey }),
     });
-    for (const check of authzChecks(options("authzpass"))) expect(await check.run(ctx("authzpass")), check.name).toEqual([]);
+    for (const check of authzChecks(options("authzpass"))) if (check.knownFailing === undefined) expect(await check.run(ctx("authzpass")), check.name).toEqual([]);
     for (const check of authzChecks(options("authzbroken"))) {
       const failures = await check.run(ctx("authzbroken"));
       expect(failures.length, `${check.name} passed on the broken fixture`).toBeGreaterThan(0);
