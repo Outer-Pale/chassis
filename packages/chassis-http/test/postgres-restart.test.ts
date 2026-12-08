@@ -60,11 +60,8 @@ describe("Postgres restart (S5 Postgres down, RES-02)", () => {
     const app = await http({ routes: [], logger: createChassisLogger({ service: "t", write: () => undefined }), auth, lifecycle });
     lifecycle.markReady();
     const readyz = async () => (await app.inject({ method: "GET", url: "/readyz" })).statusCode;
-    const errors: Error[] = [];
-    recovering.pool.on("error", (e) => errors.push(e));
     try {
       expect(await readyz()).toBe(200);
-      const pid = process.pid;
 
       docker("stop", "-t", "5", containerId);
       try {
@@ -82,8 +79,8 @@ describe("Postgres restart (S5 Postgres down, RES-02)", () => {
         await new Promise((r) => setTimeout(r, 250));
         status = await readyz();
       }
+      // A crash in the service shows as an unhandled error, which fails the vitest run (the regression this guards).
       expect(status).toBe(200);
-      expect(process.pid).toBe(pid);
 
       const tenant = randomUUID();
       const n = await recovering.tx({ caller: { tenant } }, async (trx) => (await trx.selectNoFrom((eb) => eb.val(1).as("n")).executeTakeFirstOrThrow()).n);
