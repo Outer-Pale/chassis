@@ -117,10 +117,11 @@ jobs:
           exit $fail
 
   tag:
-    # Tags the release commit of the version on main once its packages are published and verified, then
-    # builds the base image from that tag. Cloud sessions cannot push tags, so this replaces the hand-pushed tag.
+    # Tags the commit this run published from, once its packages are verified, then builds the base image
+    # from that tag. Cloud sessions cannot push tags, so this replaces the hand-pushed tag.
     # A tag made with GITHUB_TOKEN starts no workflow, so base-image.yml is dispatched on the tag explicitly.
-    needs: verify-published
+    needs: [publish, verify-published]
+    if: needs.publish.outputs.published != '0'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -131,20 +132,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Tag the release commit if the version has no tag, and build the base image from it
+      - name: Tag the published commit, and build the base image from the tag
         run: |
-          pkg=packages/chassis-core/package.json
-          version=$(jq -r .version "$pkg")
-          tag="v$version"
-          if gh api "repos/$REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
-            echo "$tag already exists"; exit 0
+          tag="v$(jq -r .version packages/chassis-core/package.json)"
+          if out=$(gh api "repos/$REPO/git/ref/tags/$tag" 2>&1); then
+            echo "$tag already exists"
+          elif grep -q 'HTTP 404' <<<"$out"; then
+            echo "tag $tag at $GITHUB_SHA"
+            gh api "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          else
+            echo "::error::looking up $tag failed: $out"; exit 1
           fi
-          # The first commit whose chassis-core version is this one is the release commit.
-          pattern="\"version\": \"${version//./\\.}\""
-          sha=$(git log --reverse --format=%H -G"$pattern" "$GITHUB_SHA" -- "$pkg" | head -1)
-          [ -n "$sha" ] || { echo "::error::no commit sets $pkg to $version"; exit 1; }
-          echo "tag $tag at $sha"
-          gh api "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$sha" >/dev/null
-          gh workflow run base-image.yml -R "$REPO" --ref "$tag"
+          # Dispatch unless the tag already has a base-image run, so a re-run repairs a failed dispatch.
+          runs=$(gh api "repos/$REPO/actions/workflows/base-image.yml/runs?branch=$tag" --jq .total_count)
+          if [ "$runs" = 0 ]; then
+            gh workflow run base-image.yml -R "$REPO" --ref "$tag"
+          else
+            echo "base-image already ran for $tag"
+          fi
