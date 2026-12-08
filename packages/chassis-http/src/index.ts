@@ -1,4 +1,5 @@
 export { KEEP_ALIVE_TIMEOUT_MS, http } from "./http.js";
+export { REQUEST_DURATION } from "./metrics.js";
 export type { HttpOptions } from "./http.js";
 export { HEALTH_PATHS, registerHealth } from "./health.js";
 export {

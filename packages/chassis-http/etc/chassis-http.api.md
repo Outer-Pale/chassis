@@ -249,6 +249,9 @@ export function registerHealth(app: FastifyInstance, lifecycle: Lifecycle): void
 export function renderOpenApi(input: OpenApiInput): string;
 
 // @public
+export const REQUEST_DURATION = "http.server.request.duration";
+
+// @public
 export function requestSignal(request: FastifyRequest): AbortSignal;
 
 // @public

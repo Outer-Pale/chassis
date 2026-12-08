@@ -14,6 +14,7 @@ import { problem } from "./problem.js";
 import { HEALTH_PATHS, registerHealth } from "./health.js";
 import { DEFAULT_TIMEOUT_MS, RouteError, checkRoutes, fastifyPath, type RouteDeclaration } from "./routes.js";
 import { installCallers } from "./auth/callers.js";
+import { installRequestDuration } from "./metrics.js";
 
 /** The idle time Fastify keeps a keep-alive socket open, in milliseconds. Above Kong's 60 s upstream idle timeout (D-07). */
 export const KEEP_ALIVE_TIMEOUT_MS = 65_000;
@@ -108,6 +109,7 @@ export async function http(options: HttpOptions): Promise<FastifyInstance> {
   });
 
   await app.register(new FastifyOtelInstrumentation().plugin());
+  installRequestDuration(app);
 
   // While draining: refuse new work, keep health routes up, and close keep-alive sockets.
   let inflight = 0;
