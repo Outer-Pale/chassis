@@ -7,7 +7,7 @@ import type { RefusalReason } from "./check.js";
 
 /** Refusals of one (actor, action, object) inside this window after the first write nothing (D-11, R-12). */
 export const REFUSAL_WINDOW_MS = 60_000;
-/** The counter of refusals that were not written (RESEARCH OQ-8; Phase 6 adopts or renames it). */
+/** The counter of refusals that were not written (RESEARCH OQ-8; name kept by 06-03, listed in docs/metrics.md). */
 export const REFUSALS_COUNTER = "chassis.authz.refusals";
 
 /** The part of an OpenTelemetry counter the window uses. */

@@ -41,13 +41,14 @@ function registered(): Metric[] {
     }
     for (const file of files) {
       const text = readFileSync(file, "utf8");
-      for (const m of text.matchAll(/\.(create\w+)\(\s*(\w+|"[^"]+")/g)) {
-        const kind = INSTRUMENTS[m[1]!];
-        if (kind === undefined) continue;
-        const ref = m[2]!;
-        const name = ref.startsWith('"') ? ref.slice(1, -1) : new RegExp(`const ${ref} = "([^"]+)"`).exec(text)?.[1];
-        // The options object follows the name; its unit is within the next few lines.
-        const unit = /unit:\s*"([^"]*)"/.exec(text.slice(m.index, m.index + 400))?.[1] ?? "";
+      for (const m of text.matchAll(new RegExp(`\\.(${Object.keys(INSTRUMENTS).join("|")})\\(([^,)]*)`, "g"))) {
+        const kind = INSTRUMENTS[m[1]!]!;
+        const ref = m[2]!.trim();
+        // A name must be a double-quoted string or a `const X = "..."` in the same file; anything else fails the test.
+        const name = /^"[^"]+"$/.test(ref) ? ref.slice(1, -1) : /^\w+$/.test(ref) ? new RegExp(`const ${ref} = "([^"]+)"`).exec(text)?.[1] : undefined;
+        // The unit is in this call's options object, which ends at the first `})` after the name.
+        const end = text.indexOf("})", m.index);
+        const unit = /unit:\s*"([^"]*)"/.exec(text.slice(m.index, end === -1 ? undefined : end))?.[1] ?? "";
         found.push({ name: name ?? `unresolved ${ref} in ${file}`, instrument: kind, unit, pkg });
       }
     }
