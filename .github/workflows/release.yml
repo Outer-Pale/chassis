@@ -356,7 +356,7 @@ jobs:
             const claims = JSON.parse(Buffer.from(process.env.TOKEN.split(".")[1], "base64url").toString());
             const workflow = /^Outer-Pale\/chassis\/\.github\/workflows\/release\.yml@refs\/tags\/v\d+\.\d+\.\d+$/;
             const caller = /^refs\/(heads\/main|tags\/v\d+\.\d+\.\d+)$/;
-            console.log(`job_workflow_ref: ${claims.job_workflow_ref}; ref: ${claims.ref}`);
+            console.log("job_workflow_ref: " + claims.job_workflow_ref + "; ref: " + claims.ref);
             if (!workflow.test(claims.job_workflow_ref)) { console.log("::error::release.yml must be called at a vX.Y.Z tag to sign, not a SHA or branch"); process.exit(1); }
             if (!caller.test(claims.ref)) { console.log("::error::a signed image is built only on refs/heads/main or a vX.Y.Z tag"); process.exit(1); }
           '
