@@ -115,3 +115,39 @@ jobs:
             echo "published-check $spec ok"
           done
           exit $fail
+
+  tag:
+    # Tags the commit this run published from, once its packages are verified, then builds the base image
+    # from that tag. Cloud sessions cannot push tags, so this replaces the hand-pushed tag.
+    # A tag made with GITHUB_TOKEN starts no workflow, so base-image.yml is dispatched on the tag explicitly.
+    needs: [publish, verify-published]
+    if: needs.publish.outputs.published != '0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag the published commit, and build the base image from the tag
+        run: |
+          tag="v$(jq -r .version packages/chassis-core/package.json)"
+          if out=$(gh api "repos/$REPO/git/ref/tags/$tag" 2>&1); then
+            echo "$tag already exists"
+          elif grep -q 'HTTP 404' <<<"$out"; then
+            echo "tag $tag at $GITHUB_SHA"
+            gh api "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          else
+            echo "::error::looking up $tag failed: $out"; exit 1
+          fi
+          # Dispatch unless the tag already has a base-image run, so a re-run repairs a failed dispatch.
+          runs=$(gh api "repos/$REPO/actions/workflows/base-image.yml/runs?branch=$tag" --jq .total_count)
+          if [ "$runs" = 0 ]; then
+            gh workflow run base-image.yml -R "$REPO" --ref "$tag"
+          else
+            echo "base-image already ran for $tag"
+          fi
