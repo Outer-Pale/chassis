@@ -6,7 +6,8 @@ name: release
 # Jobs: verify (attestation of every consumed chassis tarball, before anything is built),
 # check-test (frozen install, `pnpm check`, tests), contract (OpenAPI export and diff, oasdiff breaking,
 # Spectral: spec REQ-4.3; the declarations export diff and the schema revision gates, D-15), image (build, push by digest, sign, attest).
-# With publish=false the image is built and checked but not pushed, signed or attested.
+# With publish=false the image is built and checked but not pushed, signed or attested. With publish=true the
+# run also uploads an artifact image-<image-name> holding <image>@<digest>, for the caller's platform release.
 # The calling job must grant the permissions the image job asks for (packages, id-token and
 # attestations: write), even when it passes publish=false; see the repository README.
 
@@ -382,3 +383,16 @@ jobs:
         run: |
           echo "image digest: $IMAGE@$DIGEST (published: $PUBLISH)"
           echo "$IMAGE@$DIGEST (published: $PUBLISH)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record the published image for the platform release
+        if: inputs.publish
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "$IMAGE@$DIGEST" > image-ref.txt
+      - name: Upload the record as image-<name>
+        # The caller's platform release reads every service's digest from these artifacts (E09 spec REQ-07).
+        if: inputs.publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ inputs.image-name }}
+          path: image-ref.txt
+          if-no-files-found: error
