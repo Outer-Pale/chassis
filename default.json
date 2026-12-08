@@ -1,5 +1,13 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Renovate preset Setpiece repositories extend (github>Outer-Pale/chassis). minimumReleaseAge matches pnpm's 3 days.",
-  "minimumReleaseAge": "3 days"
+  "description": "Renovate preset Setpiece repositories extend (github>Outer-Pale/chassis). minimumReleaseAge matches pnpm's 3 days. The chassis reusable workflow stays on a vX.Y.Z tag, never a digest: the image signing identity and scripts/deploy's check are anchored to release.yml@refs/tags/v<semver>.",
+  "minimumReleaseAge": "3 days",
+  "packageRules": [
+    {
+      "description": "Keep uses: Outer-Pale/chassis/.github/workflows/release.yml on a version tag (E09 REQ-08).",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["Outer-Pale/chassis"],
+      "pinDigests": false
+    }
+  ]
 }

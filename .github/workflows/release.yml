@@ -345,6 +345,21 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ inputs.publish }}
           secrets: |
             npm=${{ secrets.package-token }}
+      - name: Sign only as release.yml at a version tag, called from main or a version tag (E09 REQ-08, REQ-09)
+        if: inputs.publish
+        # Reads the identity Fulcio will put in the certificate from this job's own OIDC token, so an image signed here
+        # always carries the identity scripts/deploy checks. A caller that pins this workflow by SHA or a branch fails.
+        run: |
+          set -euo pipefail
+          token=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sigstore" | jq -r .value)
+          TOKEN="$token" node -e '
+            const claims = JSON.parse(Buffer.from(process.env.TOKEN.split(".")[1], "base64url").toString());
+            const workflow = /^Outer-Pale\/chassis\/\.github\/workflows\/release\.yml@refs\/tags\/v\d+\.\d+\.\d+$/;
+            const caller = /^refs\/(heads\/main|tags\/v\d+\.\d+\.\d+)$/;
+            console.log(`job_workflow_ref: ${claims.job_workflow_ref}; ref: ${claims.ref}`);
+            if (!workflow.test(claims.job_workflow_ref)) { console.log("::error::release.yml must be called at a vX.Y.Z tag to sign, not a SHA or branch"); process.exit(1); }
+            if (!caller.test(claims.ref)) { console.log("::error::a signed image is built only on refs/heads/main or a vX.Y.Z tag"); process.exit(1); }
+          '
       - name: Install cosign
         if: inputs.publish
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
