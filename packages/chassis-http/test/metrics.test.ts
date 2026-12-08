@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { metrics, type MeterProvider } from "@opentelemetry/api";
 import Type from "typebox";
@@ -63,6 +63,41 @@ describe("http.server.request.duration (06-01)", () => {
       expect(r.value).toBeLessThan(5);
     }
     expect(JSON.stringify(recorded)).not.toContain("/v1/widgets/42");
+  });
+
+  it("leaves out /livez and /readyz", async () => {
+    recorded.length = 0;
+    const lifecycle = createLifecycle();
+    const app = await http({ routes: [widget], logger: createChassisLogger({ service: "t", write: () => undefined }), auth, lifecycle });
+    lifecycle.markReady();
+    try {
+      expect((await app.inject({ method: "GET", url: "/livez" })).statusCode).toBe(200);
+      expect((await app.inject({ method: "GET", url: "/readyz" })).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+    expect(recorded).toEqual([]);
+  });
+
+  it("records a request the client gave up on, with error.type aborted and no status", async () => {
+    recorded.length = 0;
+    const slow: RouteDeclaration = { ...widget, handler: async () => (await new Promise((r) => setTimeout(r, 300)), { ok: true }) };
+    const app = await http({ routes: [slow], logger: createChassisLogger({ service: "t", write: () => undefined }), auth, lifecycle: createLifecycle() });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    try {
+      const port = (app.server.address() as AddressInfo).port;
+      await new Promise<void>((resolve) => {
+        const req = httpRequest({ host: "127.0.0.1", port, path: "/v1/widgets/42", headers: authed });
+        req.on("error", () => resolve());
+        req.end();
+        setTimeout(() => req.destroy(), 50);
+      });
+      await new Promise((r) => setTimeout(r, 400));
+    } finally {
+      await app.close();
+    }
+    expect(recorded.map((r) => r.attributes)).toEqual([{ "http.request.method": "GET", "error.type": "aborted", "http.route": "/v1/widgets/:id" }]);
+    expect(recorded[0]!.value).toBeGreaterThan(0.03);
   });
 });
 
