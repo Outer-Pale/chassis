@@ -221,13 +221,16 @@ jobs:
             exit 1
           fi
           ls contracts/*/openapi.yaml
-      - name: Gate 2, oasdiff breaking against the last release (against main until there is one)
+      - name: Gate 2, oasdiff breaking against the last release (nothing to break until there is one)
         if: env.CONTRACT == 'true'
         run: |
           set -euo pipefail
-          go install "github.com/oasdiff/oasdiff@$OASDIFF_VERSION"
           base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
-          [ -n "$base" ] || base=origin/main
+          if [ -z "$base" ]; then
+            echo "no release tag yet: nothing released, so nothing to break (ADR 0005 H-3)"
+            exit 0
+          fi
+          go install "github.com/oasdiff/oasdiff@$OASDIFF_VERSION"
           echo "comparing against $base"
           prefix=$(git rev-parse --show-prefix)
           work=$(mktemp -d)
