@@ -2,7 +2,7 @@ import { metrics } from "@opentelemetry/api";
 import type { ObservableResult } from "@opentelemetry/api";
 import type { Db } from "@outer-pale/chassis-db";
 
-/** The parked-keys gauge (RESEARCH OQ-10, reversible: Phase 6 adopts or renames it). */
+/** The parked-keys gauge (RESEARCH OQ-10; name kept by 06-03, listed in docs/metrics.md). */
 export const PARKED_GAUGE = "chassis.events.parked";
 
 /**
