@@ -1,5 +1,13 @@
 # @outer-pale/chassis-events
 
+## 0.1.13
+
+### Patch Changes
+
+- Updated dependencies [24b9c15]
+  - @outer-pale/chassis-core@0.1.13
+  - @outer-pale/chassis-db@0.1.13
+
 ## 0.1.12
 
 ### Patch Changes

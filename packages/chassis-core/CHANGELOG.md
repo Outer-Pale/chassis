@@ -1,5 +1,11 @@
 # @outer-pale/chassis-core
 
+## 0.1.13
+
+### Patch Changes
+
+- 24b9c15: The service template's `copier.yml` moves to the repository root with `_subdirectory: template`, so Copier can read the template straight from a chassis git tag (`copier copy gh:Outer-Pale/chassis --vcs-ref v<version>`) and `copier update` can run in Setpiece's Renovate PRs (plan 07-12). The rendered files are unchanged.
+
 ## 0.1.12
 
 ### Patch Changes
