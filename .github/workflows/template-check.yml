@@ -11,12 +11,14 @@ on:
   pull_request:
     paths:
       - template/**
+      - copier.yml
       - .github/workflows/template-check.yml
       - .github/scripts/scratch-workspace.sh
   push:
     branches: [main]
     paths:
       - template/**
+      - copier.yml
       - .github/workflows/template-check.yml
       - .github/scripts/scratch-workspace.sh
 
