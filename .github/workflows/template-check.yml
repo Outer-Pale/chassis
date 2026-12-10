@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           ws="$RUNNER_TEMP/ws"
-          pipx run --spec "copier==$COPIER_VERSION" copier copy --defaults --data name=probe --data target=platform template "$ws"
+          pipx run --spec "copier==$COPIER_VERSION" copier copy --defaults --data name=probe --data target=platform --vcs-ref HEAD . "$ws"
           echo "WS=$ws" >> "$GITHUB_ENV"
 
       - name: The copy holds exactly the template's files and no others
@@ -335,7 +335,7 @@ jobs:
         run: |
           set -euo pipefail
           ws="$RUNNER_TEMP/ws"
-          pipx run --spec "copier==$COPIER_VERSION" copier copy --defaults --data name=probe --data target=platform template "$ws"
+          pipx run --spec "copier==$COPIER_VERSION" copier copy --defaults --data name=probe --data target=platform --vcs-ref HEAD . "$ws"
           echo "WS=$ws" >> "$GITHUB_ENV"
           .github/scripts/scratch-workspace.sh "$ws"
           cd "$ws"
