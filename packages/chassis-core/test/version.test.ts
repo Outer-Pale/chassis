@@ -9,3 +9,15 @@ describe("chassisVersion", () => {
     expect(chassisVersion).toMatch(/^\d+\.\d+\.\d+/);
   });
 });
+
+describe("chassis version", () => {
+  it("prints the installed chassis version and exits 0", async () => {
+    const { main } = await import("../src/cli/main.js");
+    let out = "";
+    const code = await main(["version"], (s) => {
+      out += s;
+    });
+    expect(code).toBe(0);
+    expect(out).toBe(`${chassisVersion}\n`);
+  });
+});
