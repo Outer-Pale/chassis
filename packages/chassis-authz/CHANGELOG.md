@@ -1,5 +1,15 @@
 # @outer-pale/chassis-authz
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies
+  - @outer-pale/chassis-core@0.2.1
+  - @outer-pale/chassis-db@0.2.1
+  - @outer-pale/chassis-events@0.2.1
+  - @outer-pale/chassis-http@0.2.1
+
 ## 0.2.0
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @outer-pale/chassis-core
 
+## 0.2.1
+
+### Patch Changes
+
+- The template's `chassis:version` script moves to the top of `scripts`. Next to `check`, it conflicted in `copier update` with any service that had changed the lines below it (edge-auth and permissions), so Renovate's 0.2.0 PR could not apply it without a hand edit (plan 07-14).
+
 ## 0.2.0
 
 ### Minor Changes

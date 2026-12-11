@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-eslint-config",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Shared flat ESLint configuration for chassis packages and services.",
   "type": "module",
   "files": [
