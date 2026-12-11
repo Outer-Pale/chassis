@@ -1,6 +1,6 @@
 {
   "name": "@outer-pale/chassis-http",
-  "version": "0.1.13",
+  "version": "0.2.0",
   "description": "Chassis HTTP: Problem responses, time budget and internal-token verification.",
   "type": "module",
   "license": "UNLICENSED",
@@ -40,7 +40,7 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@outer-pale/chassis-db": ">=0.1.13 <0.2.0"
+    "@outer-pale/chassis-db": ">=0.2.0 <0.3.0"
   },
   "peerDependenciesMeta": {
     "@outer-pale/chassis-db": {

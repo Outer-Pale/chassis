@@ -1,5 +1,11 @@
 # @outer-pale/chassis-core
 
+## 0.2.0
+
+### Minor Changes
+
+- ebc67d6: `chassis version` prints the installed chassis version, and the service template gains a `chassis:version` script that runs it (plan 07-13: the one package change and the one template change of the 0.2.0 upgrade proof).
+
 ## 0.1.13
 
 ### Patch Changes
