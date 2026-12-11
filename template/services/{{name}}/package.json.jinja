@@ -7,10 +7,10 @@
     "node": ">=26 <27"
   },
   "scripts": {
+    "chassis:version": "chassis version",
     "start": "node --import @outer-pale/chassis-core/register src/main.ts",
     "test": "vitest run",
     "check": "tsc --noEmit -p tsconfig.json && eslint .",
-    "chassis:version": "chassis version",
     "db:types": "kysely-codegen --dialect postgres --include-pattern public.examples --out-file src/db-types.ts"
   },
   "dependencies": {
