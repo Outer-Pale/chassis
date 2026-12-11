@@ -4,12 +4,14 @@ import { pathToFileURL } from "node:url";
 import { CAPTURE, CaptureStop, type ServiceDefinition } from "../define-service.js";
 import { ConfigError } from "../config/load.js";
 import { exportDeclarations } from "./declarations-export.js";
+import { chassisVersion } from "../version.js";
 
 const usage = `usage: chassis <command> [--service <file>] [--out <dir>]
   declarations export   write <out>/<name>/declarations.json, schemas/ and asyncapi.yaml (out defaults to contracts)
   config describe       print every setting with its source, secrets hidden
   openapi export        write <out>/<name>/openapi.yaml from the routes exported by --routes
   migrate               apply the chassis and service migrations as <db>_owner (--dir is the service root, default .)
+  version               print the installed chassis version
   events discard        remove a key's first parked record and audit it: events discard <subscriber> <key> [--reason <text>] [--wiring <file>]
 --service defaults to src/main.ts, --routes to src/routes.ts`;
 
@@ -84,6 +86,10 @@ export async function main(argv: readonly string[], write: (s: string) => void =
   const [a, b, ...rest] = argv;
   const file = flag(rest, "--service", "src/main.ts");
   try {
+    if (a === "version" && b === undefined) {
+      write(`${chassisVersion}\n`);
+      return 0;
+    }
     if (a === "declarations" && b === "export") {
       for (const path of exportDeclarations(await capture(file), flag(rest, "--out", "contracts"))) write(`wrote ${path}\n`);
       return 0;
