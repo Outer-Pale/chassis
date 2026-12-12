@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ReadinessCheck } from "@outer-pale/chassis-core";
-import type pg from "pg";
+import pg from "pg";
 
 const defaultChassisDir = fileURLToPath(new URL("../migrations", import.meta.url));
 
@@ -25,6 +25,8 @@ function names(dir: string): string[] {
  * A readiness check for `db`: the database answers and both tracking tables hold every migration file shipped
  * with the code. The names are listed once, now; each call reads the tables as `<db>_app` with a short
  * `statement_timeout`. A missing table counts as behind, a table ahead of the files is fine, and nothing is written.
+ * Each call opens its own connection with the pool's settings, so a pool busy with requests is not read as a
+ * database that is down (M3); at most one such connection is open at a time.
  */
 export function databaseReady(db: { readonly pool: pg.Pool }, opts: DatabaseReadyOptions): ReadinessCheck {
   const expected = [
@@ -33,8 +35,11 @@ export function databaseReady(db: { readonly pool: pg.Pool }, opts: DatabaseRead
   ] as const;
   let running: Promise<true | string> | undefined;
   const once = async (): Promise<true | string> => {
-    const client = await db.pool.connect();
+    const client = new pg.Client(db.pool.options);
+    // Postgres dropping the connection mid-check fails the query; without a listener it would crash the process.
+    client.on("error", () => undefined);
     try {
+      await client.connect();
       await client.query("begin read only");
       await client.query("set local statement_timeout = 500");
       for (const { table, names: wanted } of expected) {
@@ -50,11 +55,10 @@ export function databaseReady(db: { readonly pool: pg.Pool }, opts: DatabaseRead
       }
       return true;
     } finally {
-      await client.query("rollback").catch(() => undefined);
-      client.release();
+      await client.end().catch(() => undefined);
     }
   };
-  // A stuck database must not pile up one pooled connection per /readyz call: calls share the run in progress.
+  // A stuck database must not pile up one connection per /readyz call: calls share the run in progress.
   return () => {
     running ??= once().finally(() => {
       running = undefined;

@@ -1,5 +1,12 @@
 # @outer-pale/chassis-db
 
+## 0.5.1
+
+### Patch Changes
+
+- `databaseReady` opens its own short-lived connection for each check instead of taking one from the request pool, so a pool busy with healthy requests no longer reports the database as failing (M3). At most one such connection is open at a time; count it in the database's connection budget.
+- @outer-pale/chassis-core@0.5.1
+
 ## 0.5.0
 
 ### Patch Changes

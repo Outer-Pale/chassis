@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
 import { createDb, migrate, type Db } from "@outer-pale/chassis-db";
-import { startTestPostgres, type TestPostgres } from "@outer-pale/chassis-testing";
+import { startTestPostgres, TENANT_A, type TestPostgres } from "@outer-pale/chassis-testing";
 import { http } from "@outer-pale/chassis-http";
 import { auth } from "./helpers.js";
 
@@ -107,6 +107,22 @@ describe("readiness tracks the database and both migration tracks (MG-5, MG-6, M
     }
     expect(up.status).toBe(200);
   }, 60_000);
+
+  it("M3: a pool whose every connection is busy in a healthy transaction still answers 200", async () => {
+    const { app, db } = await build("sample");
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const ctx = { caller: { tenant: TENANT_A } };
+    const work = Array.from({ length: settings.poolMax }, () => db.tx(ctx, () => held));
+    try {
+      while (db.pool.idleCount > 0 || db.pool.totalCount < settings.poolMax) await new Promise((r) => setTimeout(r, 20));
+      expect(await readyz(app)).toEqual({ status: 200, body: { status: "ready" } });
+      expect(db.pool.waitingCount).toBe(0);
+    } finally {
+      release();
+      await Promise.all(work);
+    }
+  });
 
   it("MG-7: a service started on an empty database runs no migration and answers 503", async () => {
     const { app } = await build("bare");
