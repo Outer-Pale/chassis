@@ -11,3 +11,4 @@ export { GRANT_COMMAND, GRANT_DIRECT_FAILED, GRANT_WAIT_MS, PERMISSIONS_SCHEMAS_
 export type { GrantBody, GrantLogger, GrantOptions, GrantTrxExtras } from "./grant.js";
 export { PENDING_REVOKES, REVOKE_WAIT_MS, RevokeUntouchedError, revokeKey } from "./revoke.js";
 export type { Revoke, RevokeBody, RevokeOptions, RevokeTarget } from "./revoke.js";
+export type { RequireStored } from "./stored.js";

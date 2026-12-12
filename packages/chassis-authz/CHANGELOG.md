@@ -1,5 +1,18 @@
 # @outer-pale/chassis-authz
 
+## 0.3.0
+
+### Minor Changes
+
+- `authz.requireStored(request, relation, { aggregate, id })`: a permission check run before `db.tx`. It reads the row for the caller's tenant with the revoke's short read, which gives its pool connection back before OpenFGA is asked, answers 404 with no check and no audit when there is no row, then runs `require`. Routes use it so no check holds a pool connection (chassis ADR 0008 R1; skeleton review H2, M17).
+
+### Patch Changes
+
+- @outer-pale/chassis-core@0.3.0
+  - @outer-pale/chassis-db@0.3.0
+  - @outer-pale/chassis-events@0.3.0
+  - @outer-pale/chassis-http@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes

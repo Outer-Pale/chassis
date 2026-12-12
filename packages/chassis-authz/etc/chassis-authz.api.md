@@ -21,6 +21,7 @@ export interface Authz extends Checks {
     readonly declaration: AuthzInput;
     readonly eventsOptions: AuthzEventsOptions;
     readonly extension: TxExtension;
+    readonly requireStored: RequireStored;
     readonly revoke: Revoke;
     useDb(db: Db<any>): void;
 }
@@ -177,6 +178,9 @@ export type RefusalReason = "denied" | "other-tenant" | "no-subject";
 
 // @public
 export const REFUSALS_COUNTER = "chassis.authz.refusals";
+
+// @public
+export type RequireStored = (request: object, relation: string, target: RevokeTarget) => Promise<void>;
 
 // @public
 export type Revoke = (request: object, target: RevokeTarget, options: RevokeOptions) => Promise<void>;

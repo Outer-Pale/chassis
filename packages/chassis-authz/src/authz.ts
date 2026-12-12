@@ -15,6 +15,8 @@ import { openFgaHttp } from "./openfga-http.js";
 import { createRefusalWindow, recordRefusal } from "./refusal.js";
 import { checkRevokesTouched, createRevoke, storedVersionReader } from "./revoke.js";
 import type { Revoke } from "./revoke.js";
+import { createRequireStored } from "./stored.js";
+import type { RequireStored } from "./stored.js";
 import type { RefusalCounter } from "./refusal.js";
 import type { AuthzSettingsType } from "./settings.js";
 
@@ -66,6 +68,12 @@ export interface Authz extends Checks {
    * request's Problem when anything fails, so the change never happens without its revoke. Needs `useDb` and `tokens`.
    */
   readonly revoke: Revoke;
+  /**
+   * `require` on one aggregate row, in a route before `db.tx`: the row is read for the caller's tenant with a short read
+   * that releases its connection before OpenFGA is asked (404 when there is none), then checked. Use it on every route
+   * that changes or shares a row, so no check holds a pool connection (chassis ADR 0008 R1). Needs `useDb`.
+   */
+  readonly requireStored: RequireStored;
   /**
    * The service's database, built with the events extension that took `eventsOptions`. `require` writes its refusal
    * audit through it; a refusal before this is called is an error.
@@ -125,6 +133,15 @@ export function authz(options: AuthzOptions): Authz {
     },
     markWrite: (ctx) => checks.markWrite(ctx),
   });
+  const requireStored = createRequireStored({
+    service: options.service,
+    declared,
+    versions: () => {
+      if (db === undefined) throw new Error(`${options.service}: authz.requireStored was called before authz.useDb(db)`);
+      return storedVersionReader(db);
+    },
+    require: (ctx, relation, object) => checks.require(ctx, relation, object),
+  });
   return {
     ...checks,
     declaration: { calls: ["permissions"], model: options.model, relations: structuredClone(options.relations) },
@@ -136,6 +153,7 @@ export function authz(options: AuthzOptions): Authz {
       },
     },
     revoke,
+    requireStored,
     useDb(d) {
       db = d;
     },

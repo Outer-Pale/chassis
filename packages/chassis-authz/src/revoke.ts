@@ -10,7 +10,7 @@ import { objectType } from "./grant.js";
 export const PENDING_REVOKES = Symbol.for("chassis.authz.revokes");
 
 /** Kept back from the remaining budget for the request's own reply (as the outbound client does). */
-const MARGIN_MS = 50;
+export const MARGIN_MS = 50;
 
 /** How long the revoke may take when the context carries no deadline or budget (tests, scripts). */
 export const REVOKE_WAIT_MS = 3_000;
@@ -104,7 +104,7 @@ export function storedVersionReader(db: Db<any>): VersionReader {
 }
 
 /** Milliseconds the request has left: its deadline, else its edge budget, else {@link REVOKE_WAIT_MS}. */
-function remainingMs(ctx: object, now: () => number): number {
+export function remainingMs(ctx: object, now: () => number): number {
   const bag = ctx as Record<symbol, unknown> & { budgetMs?: unknown };
   const deadline = bag[Symbol.for("chassis.deadline")];
   if (typeof deadline === "number") return deadline - now();

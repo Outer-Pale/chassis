@@ -1,5 +1,12 @@
 # @outer-pale/chassis-http
 
+## 0.3.0
+
+### Patch Changes
+
+- @outer-pale/chassis-core@0.3.0
+  - @outer-pale/chassis-db@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes
