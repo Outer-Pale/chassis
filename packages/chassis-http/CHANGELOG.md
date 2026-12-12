@@ -1,5 +1,13 @@
 # @outer-pale/chassis-http
 
+## 0.4.0
+
+### Patch Changes
+
+- 3409b02: Internal-token verification allows 5 s of clock difference instead of 30 s, so an expired 60 s token is refused within 5 s of its expiry (Harry, 12 Dec 2026, skeleton review).
+- @outer-pale/chassis-db@0.4.0
+  - @outer-pale/chassis-core@0.4.0
+
 ## 0.3.1
 
 ### Patch Changes
