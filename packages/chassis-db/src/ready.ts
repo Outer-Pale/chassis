@@ -35,7 +35,11 @@ export function databaseReady(db: { readonly pool: pg.Pool }, opts: DatabaseRead
   ] as const;
   let running: Promise<true | string> | undefined;
   const once = async (): Promise<true | string> => {
-    const client = new pg.Client(db.pool.options);
+    // statement_timeout only works while Postgres answers; query_timeout ends a run stuck on a dead connection,
+    // which would otherwise hold `running` (and so every /readyz) until TCP gives up. pg-pool keeps the password
+    // non-enumerable, so a spread drops it: pass it by name.
+    const { options } = db.pool;
+    const client = new pg.Client({ ...options, password: options.password, query_timeout: 900 });
     // Postgres dropping the connection mid-check fails the query; without a listener it would crash the process.
     client.on("error", () => undefined);
     try {
