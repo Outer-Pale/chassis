@@ -1,5 +1,13 @@
 # @outer-pale/chassis-http
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies
+  - @outer-pale/chassis-core@0.3.1
+  - @outer-pale/chassis-db@0.3.1
+
 ## 0.3.0
 
 ### Patch Changes

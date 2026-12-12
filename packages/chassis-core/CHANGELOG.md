@@ -1,5 +1,11 @@
 # @outer-pale/chassis-core
 
+## 0.3.1
+
+### Patch Changes
+
+- Template only (no package change): the example routes ask `can_change` on change and delete, and every check runs before `db.tx` through `authz.requireStored`, or `which()` for the list (skeleton review H1, H2, M17). Released so services can record the template version they copy (`_commit: v0.3.1`).
+
 ## 0.3.0
 
 No changes in this release.
