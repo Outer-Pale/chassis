@@ -307,7 +307,16 @@ export function createRetrier(deps: RetrierDeps): Retrier {
     ensuring.add(key);
     try {
       const head = await readHead(key);
-      if (head === undefined || head.attempts >= MAX_ATTEMPTS) return;
+      if (head === undefined) return;
+      if (head.attempts >= MAX_ATTEMPTS) {
+        // Reported again at each start: the count is taken before an attempt, so a crash or a database error on the fifth
+        // leaves a key out of attempts that no failure ever reported.
+        const read = readHeaders(toKafkaHeaders(head.headers), head.topic);
+        const text = head.lastError ?? "out of retries";
+        deps.logger.warn("parked record out of retries", { code: EVENT_CODES.parkedExhausted, subscriber, key, topic: head.topic, partition: head.partition, offset: String(head.offset), attempts: head.attempts });
+        if (read.ok) deps.report?.(new Error(text), EVENT_CODES.parkedExhausted, read.envelope);
+        return;
+      }
       if (stopped || timers.has(key) || running.has(key)) return;
       schedule(key, jittered(waitAfter(head.attempts), deps.random));
     } finally {

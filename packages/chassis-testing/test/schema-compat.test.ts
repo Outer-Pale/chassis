@@ -75,6 +75,20 @@ describe("compareRevisions", () => {
     expect(compareRevisions(base, next)).toEqual(["#/properties/id: format changed or added"]);
   });
 
+  it("rejects array items added or removed", () => {
+    const loose = clone() as unknown as { properties: { tags: { items?: unknown } } };
+    delete loose.properties.tags.items;
+    expect(compareRevisions(base, loose)).toEqual(["a reader on the old revision rejects it: #/properties/tags/items: items added"]);
+    expect(compareRevisions(loose, base)).toEqual(["#/properties/tags/items: items added"]);
+  });
+
+  it("reports each reason at one path, not only the first", () => {
+    const next = clone() as unknown as { required: string[]; properties: Record<string, unknown> };
+    next.properties.extra = { type: "string" };
+    next.required = ["extra"];
+    expect(compareRevisions(base, next)).toEqual(["#: extra is newly required", "a reader on the old revision rejects it: #: id is newly required"]);
+  });
+
   it("fails closed on keywords outside the subset", () => {
     for (const extra of [{ patternProperties: {} }, { oneOf: [] }, { $ref: "#/x" }, { additionalProperties: false }]) {
       const reasons = compareRevisions(base, { ...base, ...extra });

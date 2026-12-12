@@ -19,7 +19,8 @@ export interface OutboxRow extends ContextColumns {
 /**
  * The largest payload an outbox row may carry, as JSON text: 600,000 bytes. Postgres writes the jsonb back with a space
  * after each `,` and `:` (up to half as long again), and Kafka refuses a record over 1,048,576 bytes with its headers;
- * one refused record fails the connector task for good (skeleton review 03-08, ADR 0025 open item S16).
+ * one refused record fails the connector task for good (skeleton review 03-08, ADR 0025 open item S16). The margin does
+ * not cover numbers in exponent form, which jsonb writes out in full (`1e+300` becomes 301 digits).
  */
 export const MAX_PAYLOAD_BYTES = 600_000;
 

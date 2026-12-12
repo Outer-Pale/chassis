@@ -80,6 +80,7 @@ function compare(old: Schema, next: Schema, path: string, out: string[], reverse
   }
 
   if (isObject(old.items) && isObject(next.items)) compare(old.items, next.items, `${path}/items`, out, reverse);
+  else if (isObject(next.items)) out.push(`${path}/items: items added`);
 
   if (Array.isArray(old.anyOf)) {
     const branches = Array.isArray(next.anyOf) ? next.anyOf : [];
@@ -116,10 +117,10 @@ export function compareRevisions(old: unknown, next: unknown): string[] {
   compare(old as Schema, next as Schema, "#", out);
   const back: string[] = [];
   compare(next as Schema, old as Schema, "#", back, true);
-  // A path the forward pass already named is not reported twice (a type change shows in both directions).
-  const named = new Set(out.map((reason) => reason.slice(0, reason.indexOf(": "))));
+  // A type change the forward pass already named at a path is not reported twice (it shows in both directions).
+  const named = new Set(out.filter((reason) => reason.includes(": type changed")).map((reason) => reason.slice(0, reason.indexOf(": "))));
   for (const reason of back) {
-    if (named.has(reason.slice(0, reason.indexOf(": ")))) continue;
+    if (reason.includes(": type changed") && named.has(reason.slice(0, reason.indexOf(": ")))) continue;
     out.push(`a reader on the old revision rejects it: ${reason}`);
   }
   return [...new Set(out)];
