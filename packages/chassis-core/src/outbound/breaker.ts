@@ -43,10 +43,10 @@ class S1Window implements IBreaker {
     this.minimumCalls = Math.max(1, Math.ceil((minimumRps * windowMs) / 1000));
   }
   get state(): unknown {
-    return { calls: this.calls };
+    return { calls: this.calls.map((c) => ({ ...c })) };
   }
   set state(value: unknown) {
-    this.calls = (value as { calls: { at: number; ok: boolean }[] }).calls;
+    this.calls = (value as { calls: { at: number; ok: boolean }[] }).calls.map((c) => ({ ...c }));
   }
   success(state: CircuitState): void {
     if (state === CircuitState.HalfOpen) this.calls = [];
@@ -57,7 +57,8 @@ class S1Window implements IBreaker {
     if (state !== CircuitState.Closed) return true;
     if (this.calls.length < this.minimumCalls) return false;
     const failures = this.calls.filter((c) => !c.ok).length;
-    return failures >= this.threshold * this.calls.length;
+    // Divide rather than multiply: 0.55 * 100 is 55.000000000000007 in floating point, so 55 of 100 would stay closed.
+    return failures / this.calls.length >= this.threshold;
   }
   private push(ok: boolean): void {
     const now = Date.now();

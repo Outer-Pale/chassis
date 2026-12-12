@@ -4,7 +4,7 @@
 
 ### Minor Changes
 
-- A relationship write that OpenFGA refuses under the model (a computed or unknown relation, a subject type or wildcard the relation does not take) now throws 422 `relationship-invalid`, not retryable and final in a message handler, instead of 503 retryable. New `validateRelationship` in `@outer-pale/chassis-authz/write` asks OpenFGA whether the model can hold a tuple without writing it, so `permissions` can refuse before it stores. The fake OpenFGA gains the `invalid` failure kind. Skeleton review M14.
+- A relationship write that OpenFGA refuses under the model (a computed relation, a subject type, userset or wildcard the relation does not take; a relation or type the model lacks stays 503, since a newer model may add it) now throws 422 `relationship-invalid`, not retryable and final in a message handler, instead of 503 retryable. New `validateRelationship` in `@outer-pale/chassis-authz/write` asks OpenFGA whether the model can hold a tuple without writing it, so `permissions` can refuse before it stores. The fake OpenFGA gains the `invalid` failure kind. Skeleton review M14.
 
 ### Patch Changes
 

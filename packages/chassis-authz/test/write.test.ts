@@ -55,7 +55,7 @@ describe("@outer-pale/chassis-authz/write", () => {
     expect((error as Record<symbol, unknown>)[FINAL_REFUSAL]).toBe(true);
   });
 
-  it("write-other-refusal-unavailable: a non-200 that is not a tuple refusal stays 503 retryable", async () => {
+  it("write-wrong-key-unavailable: a 401 (wrong key) stays 503 retryable", async () => {
     const wrong = { outbound: r.outbound, settings, key: "wrong-key" };
     // The fake answers 401 to a wrong key; any non-200 other than a tuple refusal is 503.
     expect(await problemOf(writeRelationship(wrong, { op: "grant", tuple }))).toEqual({ status: 503, retryable: true, code: "authz-unavailable" });

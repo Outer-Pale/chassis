@@ -29,9 +29,11 @@ const cannot = (detail: string): ProblemException =>
   new ProblemException(problem("authz-unavailable", 503, { detail, retryable: true }));
 
 /**
- * OpenFGA's 400 for a tuple the model can never hold (a computed or unknown relation, a subject type or wildcard the
- * relation does not take): `invalid_tuple` from a check, "Invalid tuple" from a write, "invalid relation" for an unknown
- * type (OpenFGA v1.23.0). Any other 400, such as a wrong store or model id, stays a 503.
+ * OpenFGA's 400 for a tuple the model can never hold (a computed relation, a subject type, userset or wildcard the
+ * relation does not take, a malformed field): `invalid_tuple` from a check, "Invalid tuple" from a write (OpenFGA
+ * v1.23.0). A relation or type the model does not have ("... not found") is not final: a newer model may add it and
+ * `permissions` may not have restarted on that model's id yet, so it stays a 503 and is retried. Any other 400, such as
+ * a wrong store or model id, stays a 503.
  */
 function invalidReason(raw: Buffer): string | undefined {
   let answer: { code?: unknown; message?: unknown };
@@ -41,6 +43,7 @@ function invalidReason(raw: Buffer): string | undefined {
     return undefined;
   }
   const message = typeof answer.message === "string" ? answer.message : "";
+  if (/ not found\b/.test(message)) return undefined;
   if (answer.code === "invalid_tuple" || /^(Invalid tuple |invalid relation: )/.test(message)) return message.slice(0, 500);
   return undefined;
 }

@@ -57,14 +57,21 @@ const refused = { status: 422, retryable: false, code: "relationship-invalid" };
 describe("relationship writes against a real OpenFGA", () => {
   it.each([
     ["a computed relation", { object: "doc:1", relation: "can_read", user: "user:a" }],
-    ["an unknown relation", { object: "doc:1", relation: "nonexistent", user: "user:a" }],
     ["a wildcard the relation does not take", { object: "doc:1", relation: "owner", user: "user:*" }],
     ["a subject type the relation does not take", { object: "doc:1", relation: "owner", user: "tenant:x" }],
     ["a userset the relation does not take", { object: "doc:1", relation: "owner", user: "tenant:x#member" }],
-    ["an unknown type", { object: "nodoc:1", relation: "owner", user: "user:a" }],
   ])("invalid-%s: validate and write both answer 422 relationship-invalid", async (_name, tuple) => {
     expect(await problemOf(validateRelationship(deps, tuple))).toEqual(refused);
     expect(await problemOf(writeRelationship(deps, { op: "grant", tuple }))).toEqual(refused);
+  });
+
+  it.each([
+    ["an unknown relation", { object: "doc:1", relation: "nonexistent", user: "user:a" }],
+    ["an unknown type", { object: "nodoc:1", relation: "owner", user: "user:a" }],
+  ])("not-in-model-%s: stays 503 retryable, since a newer model may add it", async (_name, tuple) => {
+    const unavailable = { status: 503, retryable: true, code: "authz-unavailable" };
+    expect(await problemOf(validateRelationship(deps, tuple))).toEqual(unavailable);
+    expect(await problemOf(writeRelationship(deps, { op: "grant", tuple }))).toEqual(unavailable);
   });
 
   it.each([

@@ -193,6 +193,24 @@ describe("outbound-breaker (finding S-1)", () => {
     expect(counter.n).toBe(4);
   });
 
+  it("breaker-threshold-exact-share: 7 failures of 100 open a 0.07 threshold (0.07 * 100 is not exactly 7 in floating point)", async () => {
+    const counter = { n: 0 };
+    const status = { value: 200 };
+    const edge = { ...noRetries, breaker: { ...noRetries.breaker, threshold: 0.07, minimumRps: 10 } };
+    const outbound = createOutbound({
+      targets: { a: { url: await startServer(status, counter) } },
+      settings: { default: edge, openfga: edge, permissions: edge, edgeAuth: edge },
+      report: () => {},
+    });
+    outbounds.push(outbound);
+    const call = () => outbound.request("a", { method: "GET", path: "/", remainingMs: 5_000 }).then((r) => String(r.status), (e: Error) => e.constructor.name);
+    for (let i = 0; i < 93; i++) expect(await call()).toBe("200");
+    status.value = 503;
+    for (let i = 0; i < 7; i++) expect(await call()).toBe("UpstreamError");
+    expect(await call()).toBe("OutboundUnavailable");
+    expect(counter.n).toBe(100);
+  });
+
   it("breaker-per-target: an open breaker on target a does not affect target b", async () => {
     const r = await rig();
     for (let i = 0; i < 20; i++) await attempt(r, 503);
