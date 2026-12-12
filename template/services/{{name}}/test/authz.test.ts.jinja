@@ -117,6 +117,17 @@ describe("authz", () => {
       headers: await as(OTHER, { "if-match": '"1"', "idempotency-key": "authz-invented-key-0123456789" }),
     });
     expect(unshare.statusCode).toBe(404);
+    const rename = await app.inject({ method: "PATCH", url: `/v1/examples/${invented}`, headers: await as(OTHER, { "if-match": '"1"' }), payload: { name: "x" } });
+    expect(rename.statusCode).toBe(404);
+    const remove = await app.inject({ method: "DELETE", url: `/v1/examples/${invented}`, headers: await as(OTHER, { "if-match": '"1"' }) });
+    expect(remove.statusCode).toBe(404);
+    const share = await app.inject({
+      method: "POST",
+      url: `/v1/examples/${invented}/viewers`,
+      headers: await as(OTHER, { "if-match": '"1"', "idempotency-key": "authz-invented-share-0123456789" }),
+      payload: { user: OWNER },
+    });
+    expect(share.statusCode).toBe(404);
     const after = (await readOutbox(pg, "{{ name }}")).filter((r) => r.type === "{{ name }}.audit.refusal.v1").length;
     expect(after).toBe(before);
   });

@@ -47,6 +47,8 @@ export const readExample: RouteDeclaration = {
 /**
  * `GET /v1/examples`: the latest 50 examples the caller may read, newest first. OpenFGA lists the ids first (`which`,
  * capped by OpenFGA's list limit), then one short transaction reads those rows, so no check holds a pool connection.
+ * OpenFGA returns ids in no set order and may cut the list short, so once a person can read more than that limit the
+ * 50 rows come from a subset and the newest can be missing. A service that expects that many replaces this route.
  */
 export const listExamples: RouteDeclaration = {
   method: "GET",
