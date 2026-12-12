@@ -266,7 +266,9 @@ export function createRetrier(deps: RetrierDeps): Retrier {
     }
     if (!(await noteFailure(envelope, key, head, text))) return { kind: "changed" };
     deps.logger.warn("parked record retried and failed", { subscriber, key, topic: head.topic, partition: head.partition, offset: String(head.offset), attempts, ce_id: envelope.id });
-    if (attempts === MAX_ATTEMPTS) {
+    // At or past the fifth: an attempt counted before a database error had no handler run, so the count can step past five.
+    // The first failure there reports; drain schedules no further retry after it.
+    if (attempts >= MAX_ATTEMPTS) {
       deps.logger.warn("parked record out of retries", { code: EVENT_CODES.parkedExhausted, subscriber, key, topic: head.topic, partition: head.partition, offset: String(head.offset), attempts, ce_id: envelope.id });
       deps.report?.(cause ?? new Error(text), EVENT_CODES.parkedExhausted, envelope);
     }

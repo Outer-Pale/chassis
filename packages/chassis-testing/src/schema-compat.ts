@@ -42,7 +42,8 @@ function unknownKeywords(s: Json, path: string, out: string[]): void {
   if (Array.isArray(s.anyOf)) s.anyOf.forEach((v, i) => unknownKeywords(v, `${path}/anyOf/${String(i)}`, out));
 }
 
-function compare(old: Schema, next: Schema, path: string, out: string[]): void {
+/** `reverse` is the second pass (old and new swapped): there a property missing from `next` is one the new revision added. */
+function compare(old: Schema, next: Schema, path: string, out: string[], reverse = false): void {
   const ot = types(old);
   const nt = types(next);
   if (nt !== undefined && (ot === undefined || !ot.every((t) => nt.includes(t) || (t === "integer" && nt.includes("number"))))) {
@@ -53,8 +54,9 @@ function compare(old: Schema, next: Schema, path: string, out: string[]): void {
   const nextProps = isObject(next.properties) ? next.properties : {};
   for (const [k, ov] of Object.entries(oldProps)) {
     const nv = nextProps[k];
-    if (nv === undefined) out.push(`${path}/properties/${k}: property removed or renamed`);
-    else if (isObject(ov) && isObject(nv)) compare(ov, nv, `${path}/properties/${k}`, out);
+    if (nv === undefined) {
+      if (!reverse) out.push(`${path}/properties/${k}: property removed or renamed`);
+    } else if (isObject(ov) && isObject(nv)) compare(ov, nv, `${path}/properties/${k}`, out, reverse);
   }
 
   const oldReq = (Array.isArray(old.required) ? old.required : []) as string[];
@@ -77,14 +79,14 @@ function compare(old: Schema, next: Schema, path: string, out: string[]): void {
     if (next[k] !== undefined && (typeof old[k] !== "number" || (next[k] as number) < old[k])) out.push(`${path}: ${k} lowered or added`);
   }
 
-  if (isObject(old.items) && isObject(next.items)) compare(old.items, next.items, `${path}/items`, out);
+  if (isObject(old.items) && isObject(next.items)) compare(old.items, next.items, `${path}/items`, out, reverse);
 
   if (Array.isArray(old.anyOf)) {
     const branches = Array.isArray(next.anyOf) ? next.anyOf : [];
     old.anyOf.forEach((ob, i) => {
       const ok = branches.some((nb) => {
         const r: string[] = [];
-        if (isObject(ob) && isObject(nb)) compare(ob, nb, path, r);
+        if (isObject(ob) && isObject(nb)) compare(ob, nb, path, r, reverse);
         return r.length === 0 && isObject(ob) && isObject(nb);
       });
       if (!ok) out.push(`${path}/anyOf/${String(i)}: no compatible branch in the new revision`);
@@ -113,12 +115,10 @@ export function compareRevisions(old: unknown, next: unknown): string[] {
   if (out.length > 0) return [...new Set(out)];
   compare(old as Schema, next as Schema, "#", out);
   const back: string[] = [];
-  compare(next as Schema, old as Schema, "#", back);
-  // A property only the new revision has is an addition; one only the old has was already reported above,
-  // as is any path the forward pass already named (a type change shows in both directions).
+  compare(next as Schema, old as Schema, "#", back, true);
+  // A path the forward pass already named is not reported twice (a type change shows in both directions).
   const named = new Set(out.map((reason) => reason.slice(0, reason.indexOf(": "))));
   for (const reason of back) {
-    if (reason.endsWith(": property removed or renamed")) continue;
     if (named.has(reason.slice(0, reason.indexOf(": ")))) continue;
     out.push(`a reader on the old revision rejects it: ${reason}`);
   }
