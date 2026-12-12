@@ -242,18 +242,6 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
     failure = error;
   }
 
-  // D-11: a marked refusal is final. The handler's transaction has rolled back; the inbox row goes in a fresh one, so a
-  // redelivery is a duplicate. Nothing is parked and nothing is reported. Any other error keeps the park path.
-  if (failure !== undefined && isFinalRefusal(failure)) {
-    await deps.db.tx(messageContext(envelope), async (trx) => {
-      await keyLock(trx, deps.subscriber, partitionKey);
-      await recordHandled(trx, deps.subscriber, envelope.source, envelope.id);
-      await clearDelivery(trx, at);
-    });
-    deps.logger.warn("record refused", { code: EVENT_CODES.finalRefusal, ...ids });
-    return "dropped";
-  }
-
   if (typeof outcome === "object" && outcome.kind === "outside") {
     deps.onStep?.("handler");
     const ran = await runOutside({ db: deps.db, subscriber: deps.subscriber, partitionKey, envelope, message, handle: handler!.outside!, finish: finishDelivery(at) });
@@ -268,6 +256,18 @@ async function attempt(deps: LoopDeps, record: RawRecord, state: DeliveryState):
     }
     if (ran.kind === "changed") throw new Error("unreachable: a live record has no parked head");
     failure = ran.failure;
+  }
+
+  // D-11: a marked refusal is final, from a transaction handler or an outsideTransaction one (skeleton review 03-04). The handler's transaction has rolled back; the inbox row goes in a fresh one, so a
+  // redelivery is a duplicate. Nothing is parked and nothing is reported. Any other error keeps the park path.
+  if (failure !== undefined && isFinalRefusal(failure)) {
+    await deps.db.tx(messageContext(envelope), async (trx) => {
+      await keyLock(trx, deps.subscriber, partitionKey);
+      await recordHandled(trx, deps.subscriber, envelope.source, envelope.id);
+      await clearDelivery(trx, at);
+    });
+    deps.logger.warn("record refused", { code: EVENT_CODES.finalRefusal, ...ids });
+    return "dropped";
   }
 
   if (failure !== undefined) {

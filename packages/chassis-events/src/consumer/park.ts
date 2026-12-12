@@ -10,6 +10,12 @@ import type { RawRecord } from "./loop.js";
 /** After this many deliveries of one record with no outcome, it is parked without running the handler (P-8). */
 export const PARK_AT_DELIVERY = 3;
 
+/**
+ * `last_error` as Postgres text can hold it: NUL removed (text cannot store it, and the insert would fail for ever on the
+ * record's own message, holding the partition; skeleton review 03-11), and at most 1000 characters.
+ */
+export const errorText = (text: string): string => text.replaceAll("\u0000", "").slice(0, 1000);
+
 /** The start of `last_error` for a command type with no handler: the start-up retry (P-11) finds such keys by it. */
 export const UNKNOWN_COMMAND_ERROR = "no handler for command type";
 
@@ -59,7 +65,7 @@ export async function writeParked(trx: Trx, p: ParkedRecord): Promise<void> {
   await sql`
     insert into chassis_parked (subscriber, partition_key, topic, kafka_partition, kafka_offset, headers, body, attempts, last_error)
     values (${p.at.subscriber}, ${p.partitionKey}, ${p.at.topic}, ${p.at.partition}, ${p.at.offset.toString()},
-            ${JSON.stringify(headers)}::jsonb, ${JSON.stringify(bodyOf(p.record))}::jsonb, ${p.deliveries}, ${p.lastError.slice(0, 1000)})
+            ${JSON.stringify(headers)}::jsonb, ${JSON.stringify(bodyOf(p.record))}::jsonb, ${p.deliveries}, ${errorText(p.lastError)})
     on conflict do nothing`.execute(trx);
   await clearDelivery(trx, p.at);
 }

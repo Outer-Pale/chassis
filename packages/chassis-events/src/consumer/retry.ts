@@ -10,7 +10,8 @@ import type { ConsumedMessage, LoopLogger, ResolvedHandler } from "./loop.js";
 import type { OutsideHandler } from "./outside-tx.js";
 import { messageContext } from "./message-context.js";
 import { parkedFinish, runOutside } from "./outside-tx.js";
-import { UNKNOWN_COMMAND_ERROR } from "./park.js";
+import { isFinalRefusal } from "./final-refusal.js";
+import { UNKNOWN_COMMAND_ERROR, errorText } from "./park.js";
 
 /** The waits before each retry of a parked key: after the first park, then after each failed retry (D-26, E7-C-2). */
 export const RETRY_SCHEDULE_MS: readonly number[] = Object.freeze([1_000, 5_000, 30_000, 120_000]);
@@ -109,6 +110,20 @@ export async function deleteParked(trx: Trx, subscriber: string, key: string, ro
   await sql`delete from chassis_parked where subscriber = ${subscriber} and partition_key = ${key} and topic = ${row.topic} and kafka_partition = ${row.partition} and kafka_offset = ${row.offset.toString()}`.execute(trx);
 }
 
+/**
+ * D-11 on the parked paths (skeleton review 03-04): a handler's final refusal ends the record. Its inbox row goes in and
+ * its parked row goes, in one transaction under the key lock; nothing is counted as a failure and nothing is reported.
+ */
+export async function dropRefusedParked(db: Db, subscriber: string, key: string, row: ParkedRow, envelope: Envelope): Promise<void> {
+  await db.tx(messageContext(envelope), async (trx) => {
+    await keyLock(trx, subscriber, key);
+    const current = await headIn(trx, subscriber, key);
+    if (current === undefined || !samePosition(current, row)) return;
+    await recordHandled(trx, subscriber, envelope.source, envelope.id);
+    await deleteParked(trx, subscriber, key, row);
+  });
+}
+
 /** The wait before the retry that follows attempt number `attempts` (1-based). */
 export function waitAfter(attempts: number): number {
   return RETRY_SCHEDULE_MS[Math.min(Math.max(attempts, 1), RETRY_SCHEDULE_MS.length) - 1]!;
@@ -122,9 +137,9 @@ export function jittered(baseMs: number, random: () => number): number {
 /**
  * Retries parked keys on a timer, outside the Kafka loop (D-26). One attempt is one transaction in the record's tenant
  * under the per-key lock: inbox first (a record already handled is just cleared), then the handler; success writes the
- * inbox row, deletes the parked row and moves on to the key's next parked record. A failure is counted in `attempts` in
- * its own transaction and schedules the next wait; the fifth failure makes the one extra exception report and leaves
- * the key parked for redrive. Retries make no report of their own.
+ * inbox row, deletes the parked row and moves on to the key's next parked record. Each attempt is counted in `attempts`
+ * in its own transaction before it runs; a failure records its error and schedules the next wait; the fifth failure makes
+ * the one extra exception report and leaves the key parked for redrive. Retries make no report of their own.
  */
 export function createRetrier(deps: RetrierDeps): Retrier {
   const { db, subscriber } = deps;
@@ -155,15 +170,29 @@ export function createRetrier(deps: RetrierDeps): Retrier {
     timers.set(key, cancel);
   }
 
-  /** Counts a failed attempt in its own transaction under the key lock. Undefined when the row is gone (redriven meanwhile). */
-  async function countFailure(envelope: Envelope, key: string, row: ParkedRow, text: string): Promise<number | undefined> {
+  /**
+   * Counts an attempt in its own transaction under the key lock, BEFORE it runs (design-checkpoint 4.2 step 1, R8-1), so
+   * an attempt that kills the process is still counted and a crash loop ends at five. Undefined when the row is gone.
+   */
+  async function countAttempt(envelope: Envelope, key: string, row: ParkedRow): Promise<number | undefined> {
     return db.tx(messageContext(envelope), async (trx) => {
       await keyLock(trx, subscriber, key);
       const r = await sql<{ attempts: number }>`
-        update chassis_parked set attempts = attempts + 1, last_error = ${text.slice(0, 1000)}
+        update chassis_parked set attempts = attempts + 1
         where subscriber = ${subscriber} and partition_key = ${key} and topic = ${row.topic} and kafka_partition = ${row.partition} and kafka_offset = ${row.offset.toString()}
         returning attempts`.execute(trx);
       return r.rows[0]?.attempts;
+    });
+  }
+
+  /** Records a counted attempt's error. False when the row is gone (redriven meanwhile). */
+  async function noteFailure(envelope: Envelope, key: string, row: ParkedRow, text: string): Promise<boolean> {
+    return db.tx(messageContext(envelope), async (trx) => {
+      await keyLock(trx, subscriber, key);
+      const r = await sql`
+        update chassis_parked set last_error = ${errorText(text)}
+        where subscriber = ${subscriber} and partition_key = ${key} and topic = ${row.topic} and kafka_partition = ${row.partition} and kafka_offset = ${row.offset.toString()}`.execute(trx);
+      return Number(r.numAffectedRows ?? 0n) > 0;
     });
   }
 
@@ -174,8 +203,10 @@ export function createRetrier(deps: RetrierDeps): Retrier {
     const read = readHeaders(toKafkaHeaders(head.headers), head.topic);
     if (!read.ok) throw new Error(`parked record at ${head.topic}/${head.partition}/${head.offset} has unreadable headers`);
     const envelope = read.envelope;
+    const attempts = await countAttempt(envelope, key, head);
+    if (attempts === undefined) return { kind: "changed" };
     const resolved = deps.handlers.get(handlerKey(head.topic, envelope.type));
-    if (resolved?.outside !== undefined) return attemptOutside(key, head, envelope, resolved, resolved.outside);
+    if (resolved?.outside !== undefined) return attemptOutside(key, head, envelope, resolved, resolved.outside, attempts);
     let started = false;
     let cause: unknown;
     let result: Attempt | { readonly kind: "no-handler" | "invalid"; readonly text: string } | undefined;
@@ -201,7 +232,8 @@ export function createRetrier(deps: RetrierDeps): Retrier {
         return { kind: "handled" } as const;
       });
     } catch (error) {
-      // Before the handler started this is the database (down, lock timeout): not an attempt. After, the transaction has rolled back.
+      // Before the handler started this is the database (down, lock timeout): thrown, and retried after a wait (the attempt
+      // stays counted). After, the transaction has rolled back.
       if (!started) throw error;
       cause = error;
     }
@@ -209,28 +241,34 @@ export function createRetrier(deps: RetrierDeps): Retrier {
     if (cause !== undefined) text = cause instanceof Error ? cause.message : String(cause);
     else if (result?.kind === "no-handler" || result?.kind === "invalid") text = result.text;
     if (text === undefined) return result as Attempt;
-    return recordFailure(envelope, key, head, text, cause);
+    return recordFailure(envelope, key, head, text, cause, attempts);
   }
 
   /** An outsideTransaction record: the same session lock and commit as the live path, with the parked row as its Finish (D-24). */
-  async function attemptOutside(key: string, head: ParkedRow, envelope: Envelope, handler: ResolvedHandler, outside: OutsideHandler): Promise<Attempt> {
+  async function attemptOutside(key: string, head: ParkedRow, envelope: Envelope, handler: ResolvedHandler, outside: OutsideHandler, attempts: number): Promise<Attempt> {
     const problems = handler.problems(head.body);
-    if (problems.length > 0) return recordFailure(envelope, key, head, `payload does not match the schema of ${envelope.type}: ${problems.join("; ")}`, undefined);
+    if (problems.length > 0) return recordFailure(envelope, key, head, `payload does not match the schema of ${envelope.type}: ${problems.join("; ")}`, undefined, attempts);
     const message: ConsumedMessage = { topic: head.topic, partition: head.partition, offset: head.offset, key, envelope, data: head.body };
     // A database error here is thrown, like the transaction path before its handler starts: not an attempt.
     const ran = await runOutside({ db, subscriber, partitionKey: key, envelope, message, handle: outside, finish: parkedFinish(subscriber, key, head), parkedHead: head });
     if (ran.kind === "handled" || ran.kind === "duplicate") return { kind: "handled" };
     if (ran.kind !== "failed") return { kind: "changed" };
     const cause = ran.failure;
-    return recordFailure(envelope, key, head, cause instanceof Error ? cause.message : String(cause), cause);
+    return recordFailure(envelope, key, head, cause instanceof Error ? cause.message : String(cause), cause, attempts);
   }
 
-  /** Counts a failed attempt, logs it and, at the fifth, makes the one exhaustion report. */
-  async function recordFailure(envelope: Envelope, key: string, head: ParkedRow, text: string, cause: unknown): Promise<Attempt> {
-    const attempts = await countFailure(envelope, key, head, text);
-    if (attempts === undefined) return { kind: "changed" };
+  /** Records a failed attempt (already counted), logs it and, at the fifth, makes the one exhaustion report. A final refusal ends the record instead. */
+  async function recordFailure(envelope: Envelope, key: string, head: ParkedRow, text: string, cause: unknown, attempts: number): Promise<Attempt> {
+    if (cause !== undefined && isFinalRefusal(cause)) {
+      await dropRefusedParked(db, subscriber, key, head, envelope);
+      deps.logger.warn("record refused", { code: EVENT_CODES.finalRefusal, subscriber, key, topic: head.topic, partition: head.partition, offset: String(head.offset), ce_id: envelope.id });
+      return { kind: "handled" };
+    }
+    if (!(await noteFailure(envelope, key, head, text))) return { kind: "changed" };
     deps.logger.warn("parked record retried and failed", { subscriber, key, topic: head.topic, partition: head.partition, offset: String(head.offset), attempts, ce_id: envelope.id });
-    if (attempts === MAX_ATTEMPTS) {
+    // At or past the fifth: an attempt counted before a database error had no handler run, so the count can step past five.
+    // The first failure there reports; drain schedules no further retry after it.
+    if (attempts >= MAX_ATTEMPTS) {
       deps.logger.warn("parked record out of retries", { code: EVENT_CODES.parkedExhausted, subscriber, key, topic: head.topic, partition: head.partition, offset: String(head.offset), attempts, ce_id: envelope.id });
       deps.report?.(cause ?? new Error(text), EVENT_CODES.parkedExhausted, envelope);
     }
@@ -269,7 +307,16 @@ export function createRetrier(deps: RetrierDeps): Retrier {
     ensuring.add(key);
     try {
       const head = await readHead(key);
-      if (head === undefined || head.attempts >= MAX_ATTEMPTS) return;
+      if (head === undefined) return;
+      if (head.attempts >= MAX_ATTEMPTS) {
+        // Reported again at each start: the count is taken before an attempt, so a crash or a database error on the fifth
+        // leaves a key out of attempts that no failure ever reported.
+        const read = readHeaders(toKafkaHeaders(head.headers), head.topic);
+        const text = head.lastError ?? "out of retries";
+        deps.logger.warn("parked record out of retries", { code: EVENT_CODES.parkedExhausted, subscriber, key, topic: head.topic, partition: head.partition, offset: String(head.offset), attempts: head.attempts });
+        if (read.ok) deps.report?.(new Error(text), EVENT_CODES.parkedExhausted, read.envelope);
+        return;
+      }
       if (stopped || timers.has(key) || running.has(key)) return;
       schedule(key, jittered(waitAfter(head.attempts), deps.random));
     } finally {

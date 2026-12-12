@@ -8,8 +8,9 @@ import type { ConsumedMessage, HandlerRegistration, ResolvedHandler } from "./lo
 import { parkedFinish, resolveRegistration, runOutside } from "./outside-tx.js";
 import type { OutsideHandlerRegistration } from "./outside-tx.js";
 import { messageContext } from "./message-context.js";
+import { isFinalRefusal } from "./final-refusal.js";
 import { UNKNOWN_COMMAND_ERROR } from "./park.js";
-import { HEAD_ORDER, HEAD_SELECT, deleteParked, headIn, rowOf, samePosition } from "./retry.js";
+import { HEAD_ORDER, HEAD_SELECT, deleteParked, dropRefusedParked, headIn, rowOf, samePosition } from "./retry.js";
 import type { ParkedRow, Raw } from "./retry.js";
 import { loadSchemas } from "./schemas.js";
 import type { InstalledSchema } from "./schemas.js";
@@ -100,7 +101,11 @@ export async function redrive(options: RedriveOptions): Promise<RedriveResult> {
       const message: ConsumedMessage = { topic: head.topic, partition: head.partition, offset: head.offset, key, envelope, data: head.body };
       const ran = await runOutside({ db, subscriber, partitionKey: key, envelope, message, handle: outside, finish: parkedFinish(subscriber, key, head), parkedHead: head });
       if (ran.kind === "handled" || ran.kind === "duplicate") handled += 1;
-      else if (ran.kind === "failed") return { handled, failure: { topic: head.topic, partition: head.partition, offset: head.offset, ceId: envelope.id, reason: ran.failure instanceof Error ? ran.failure.message : String(ran.failure) } };
+      else if (ran.kind === "failed" && isFinalRefusal(ran.failure)) {
+        // D-11: a final refusal ends the record (skeleton review 03-04).
+        await dropRefusedParked(db, subscriber, key, head, envelope);
+        handled += 1;
+      } else if (ran.kind === "failed") return { handled, failure: { topic: head.topic, partition: head.partition, offset: head.offset, ceId: envelope.id, reason: ran.failure instanceof Error ? ran.failure.message : String(ran.failure) } };
       else if (ran.kind === "behind") throw new Error("unreachable: a parked head is never behind");
       continue;
     }
@@ -130,8 +135,14 @@ export async function redrive(options: RedriveOptions): Promise<RedriveResult> {
     } catch (error) {
       // A handler that threw rolled its transaction back, so the record is still parked; anything before it is the database.
       if (!started) throw error;
-      failure = error instanceof Error ? error.message : String(error);
-      step = { kind: "refused", reason: failure };
+      if (isFinalRefusal(error)) {
+        // D-11: a final refusal ends the record (skeleton review 03-04).
+        await dropRefusedParked(db, subscriber, key, head, envelope);
+        step = { kind: "handled" };
+      } else {
+        failure = error instanceof Error ? error.message : String(error);
+        step = { kind: "refused", reason: failure };
+      }
     }
     if (step.kind === "handled") handled += 1;
     else if (step.kind === "refused") return { handled, failure: { topic: head.topic, partition: head.partition, offset: head.offset, ceId: envelope.id, reason: step.reason } };

@@ -42,7 +42,8 @@ function unknownKeywords(s: Json, path: string, out: string[]): void {
   if (Array.isArray(s.anyOf)) s.anyOf.forEach((v, i) => unknownKeywords(v, `${path}/anyOf/${String(i)}`, out));
 }
 
-function compare(old: Schema, next: Schema, path: string, out: string[]): void {
+/** `reverse` is the second pass (old and new swapped): there a property missing from `next` is one the new revision added. */
+function compare(old: Schema, next: Schema, path: string, out: string[], reverse = false): void {
   const ot = types(old);
   const nt = types(next);
   if (nt !== undefined && (ot === undefined || !ot.every((t) => nt.includes(t) || (t === "integer" && nt.includes("number"))))) {
@@ -53,8 +54,9 @@ function compare(old: Schema, next: Schema, path: string, out: string[]): void {
   const nextProps = isObject(next.properties) ? next.properties : {};
   for (const [k, ov] of Object.entries(oldProps)) {
     const nv = nextProps[k];
-    if (nv === undefined) out.push(`${path}/properties/${k}: property removed or renamed`);
-    else if (isObject(ov) && isObject(nv)) compare(ov, nv, `${path}/properties/${k}`, out);
+    if (nv === undefined) {
+      if (!reverse) out.push(`${path}/properties/${k}: property removed or renamed`);
+    } else if (isObject(ov) && isObject(nv)) compare(ov, nv, `${path}/properties/${k}`, out, reverse);
   }
 
   const oldReq = (Array.isArray(old.required) ? old.required : []) as string[];
@@ -77,14 +79,15 @@ function compare(old: Schema, next: Schema, path: string, out: string[]): void {
     if (next[k] !== undefined && (typeof old[k] !== "number" || (next[k] as number) < old[k])) out.push(`${path}: ${k} lowered or added`);
   }
 
-  if (isObject(old.items) && isObject(next.items)) compare(old.items, next.items, `${path}/items`, out);
+  if (isObject(old.items) && isObject(next.items)) compare(old.items, next.items, `${path}/items`, out, reverse);
+  else if (isObject(next.items)) out.push(`${path}/items: items added`);
 
   if (Array.isArray(old.anyOf)) {
     const branches = Array.isArray(next.anyOf) ? next.anyOf : [];
     old.anyOf.forEach((ob, i) => {
       const ok = branches.some((nb) => {
         const r: string[] = [];
-        if (isObject(ob) && isObject(nb)) compare(ob, nb, path, r);
+        if (isObject(ob) && isObject(nb)) compare(ob, nb, path, r, reverse);
         return r.length === 0 && isObject(ob) && isObject(nb);
       });
       if (!ok) out.push(`${path}/anyOf/${String(i)}: no compatible branch in the new revision`);
@@ -100,6 +103,11 @@ function compare(old: Schema, next: Schema, path: string, out: string[]): void {
  * compatible addition, empty when it is. A schema outside the checked subset gives reasons that
  * start with "unknown keyword": the checker never passes what it cannot fully compare.
  * A new required property counts as breaking (RESEARCH A6, the conservative reading).
+ *
+ * Both directions are checked (skeleton review 03-09): the new revision must accept every payload the old one did, and
+ * the old one, which a consumer may still validate with (design-checkpoint 4.2 step 1c), must accept every payload the
+ * new one allows, apart from added optional properties (`additionalProperties` is always true). So a required property
+ * made optional, a wider enum or type, or a raised `maxLength` is breaking too.
  */
 export function compareRevisions(old: unknown, next: unknown): string[] {
   const out: string[] = [];
@@ -107,5 +115,13 @@ export function compareRevisions(old: unknown, next: unknown): string[] {
   unknownKeywords(next, "#", out);
   if (out.length > 0) return [...new Set(out)];
   compare(old as Schema, next as Schema, "#", out);
-  return out;
+  const back: string[] = [];
+  compare(next as Schema, old as Schema, "#", back, true);
+  // A type change the forward pass already named at a path is not reported twice (it shows in both directions).
+  const named = new Set(out.filter((reason) => reason.includes(": type changed")).map((reason) => reason.slice(0, reason.indexOf(": "))));
+  for (const reason of back) {
+    if (reason.includes(": type changed") && named.has(reason.slice(0, reason.indexOf(": ")))) continue;
+    out.push(`a reader on the old revision rejects it: ${reason}`);
+  }
+  return [...new Set(out)];
 }

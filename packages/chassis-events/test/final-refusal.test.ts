@@ -14,6 +14,7 @@ import type { Handler } from "../src/index.js";
 import { subscribeWith } from "../src/consumer/subscribe.js";
 import type { Subscription } from "../src/consumer/subscribe.js";
 import { manualClock } from "./helpers/clock.js";
+import type { ManualClock } from "./helpers/clock.js";
 import { makeEnvelope, produce } from "./helpers/produce.js";
 
 const SCHEMA = { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", required: ["name"], properties: { name: { type: "string" } } };
@@ -59,11 +60,12 @@ const refusal = (): Error => Object.assign(new Error("refused"), { [FINAL_REFUSA
 interface Run {
   logs: { message: string; fields: Record<string, unknown> }[];
   reports: Record<string, unknown>[];
+  clock: ManualClock;
   f: { topic: string; type: string; subscriber: string; tenant: string };
 }
 
 /** Writes a probe row, then throws `error`; the probe table lets a test see whether the handler's transaction committed. */
-async function runRefusing(error: () => Error): Promise<Run> {
+async function runRefusing(error: (call: number) => Error): Promise<Run> {
   n += 1;
   const f = { topic: `ev.sample.r${n}`, type: `sample.r${n}.created.v1`, subscriber: `sample.r${n}`, tenant: randomUUID() };
   mkdirSync(join(schemasDir, f.type), { recursive: true });
@@ -71,10 +73,13 @@ async function runRefusing(error: () => Error): Promise<Run> {
   await kafka.createTopic(f.topic, 1);
   const logs: Run["logs"] = [];
   const reports: Record<string, unknown>[] = [];
+  let calls = 0;
+  const clock = manualClock();
   const handle: Handler = async (trx, m) => {
     await sql`insert into refusal_probe (subscriber) values (${f.subscriber})`.execute(trx);
     void m;
-    throw error();
+    calls += 1;
+    throw error(calls);
   };
   const sub = subscribeWith(
     {
@@ -84,7 +89,7 @@ async function runRefusing(error: () => Error): Promise<Run> {
       handlers: [{ topic: f.topic, type: f.type, schemas: schemasDir, handle }],
       kafka: { brokers: [kafka.bootstrap] },
       retryDelayMs: 50,
-      retries: { clock: manualClock() },
+      retries: { clock, random: () => 0.5 },
       reportLogger: { error: (fields: Record<string, unknown>) => void reports.push(fields) } as unknown as ChassisLogger,
       logger: {
         warn: (message, fields = {}) => void logs.push({ message, fields }),
@@ -97,7 +102,7 @@ async function runRefusing(error: () => Error): Promise<Run> {
   await sub.start();
   await produce(kafka.bootstrap, f.topic, [{ envelope: makeEnvelope({ type: f.type, tenantid: f.tenant, source: "sample", subject: "K" }), data: { name: "n" } }]);
   await waitFor("the offset to pass the record", async () => (await committed(f.subscriber, f.topic)) === 1);
-  return { logs, reports, f };
+  return { logs, reports, clock, f };
 }
 
 beforeAll(async () => {
@@ -156,5 +161,21 @@ describe("final refusal", () => {
     expect(await count("chassis_parked", `subscriber = '${r.f.subscriber}'`)).toBe(1);
     expect(await count("chassis_inbox", `subscriber = '${r.f.subscriber}'`)).toBe(0);
     expect(r.reports.length).toBe(1);
+  }, 180_000);
+
+  it("final-refusal-on-retry: a refusal thrown by a parked record's retry ends it, not counted as a failure (03-04)", async () => {
+    const r = await runRefusing((call) => (call === 1 ? new Error("poison") : refusal()));
+    await waitFor("the first wait", () => r.clock.waits.length === 1);
+    r.clock.advance(1000);
+    await waitFor("the parked row to go", async () => (await count("chassis_parked", `subscriber = '${r.f.subscriber}'`)) === 0);
+    expect(await count("chassis_inbox", `subscriber = '${r.f.subscriber}'`)).toBe(1);
+    expect(r.logs.filter((l) => l.fields.code === EVENT_CODES.finalRefusal).length).toBe(1);
+    expect(r.clock.pending()).toBe(0);
+    expect(r.reports.length).toBe(1);
+  }, 180_000);
+
+  it("nul-in-error-parks: an error message with NUL is parked with the NUL removed, and the partition moves on (03-11)", async () => {
+    const r = await runRefusing(() => new Error("bad\u0000byte"));
+    expect(await q(`select last_error from chassis_parked where subscriber = '${r.f.subscriber}'`)).toBe("badbyte");
   }, 180_000);
 });

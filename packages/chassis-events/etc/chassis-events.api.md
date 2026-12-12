@@ -335,6 +335,9 @@ export function loadWiring(file: string): Promise<RedriveWiring>;
 export const MAX_ATTEMPTS: number;
 
 // @public
+export const MAX_PAYLOAD_BYTES = 600000;
+
+// @public
 export const MESSAGE_CONTEXT: unique symbol;
 
 // @public
@@ -417,6 +420,15 @@ export type ParsedType = {
 
 // @public
 export function parseType(ceType: string): ParsedType | undefined;
+
+// @public
+export class PayloadTooLargeError extends Error {
+    constructor(type: string, bytes: number);
+    // (undocumented)
+    readonly bytes: number;
+    // (undocumented)
+    readonly type: string;
+}
 
 // @public
 export function readHeaders(headers: ReadonlyMap<Buffer, Buffer | null | undefined>, topic?: string): ReadHeadersResult;

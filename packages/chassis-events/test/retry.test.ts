@@ -199,6 +199,46 @@ describe("retries of parked keys", () => {
     expect(r.reports.length).toBe(2);
   }, 240_000);
 
+  it("retry-counted-before-attempt: a retry's attempt is counted before the handler runs (4.2 step 1, R8-1)", async () => {
+    const f = await fresh();
+    const seen: number[] = [];
+    const r = await run(f, async () => {
+      // Read on another connection: the count is committed in its own transaction before this attempt starts.
+      seen.push(await attemptsOf(f));
+      throw new Error("still down");
+    });
+    await produce(kafka.bootstrap, f.topic, [rec(f, "A")]);
+    await waitFor("the first park", async () => (await attemptsOf(f)) === 1);
+    await waitFor("the first wait", () => r.clock.waits.length === 1);
+    r.clock.advance(1000);
+    await waitFor("the retry", () => seen.length === 2);
+    // The live attempt saw 0 (counted by the delivery count, not parked yet); the retry saw itself already counted.
+    expect(seen[1]).toBe(2);
+    await waitFor("the retry's error", async () => (await q(`select last_error from chassis_parked where subscriber = '${f.subscriber}'`)) === "still down");
+    expect(await attemptsOf(f)).toBe(2);
+  }, 180_000);
+
+  it("exhausted-reported-at-start: a key counted to five but never reported is reported when the subscriber starts", async () => {
+    const f = await fresh();
+    const first = await run(f, async () => {
+      throw new Error("down");
+    });
+    await produce(kafka.bootstrap, f.topic, [rec(f, "A")]);
+    await waitFor("the first park", async () => (await attemptsOf(f)) === 1);
+    await first.sub.stop();
+    // The fifth attempt was counted and the process then died before the failure was noted.
+    await q(`update chassis_parked set attempts = ${String(MAX_ATTEMPTS)} where subscriber = '${f.subscriber}' returning attempts`);
+    let calls = 0;
+    const second = await run(f, async () => {
+      calls += 1;
+    });
+    await waitFor("the exhaustion report", () => second.reports.some((x) => (x as { event?: string }).event === EVENT_CODES.parkedExhausted));
+    expect(second.logs.filter((l) => l.fields.code === EVENT_CODES.parkedExhausted).length).toBe(1);
+    expect(calls).toBe(0);
+    expect(second.clock.pending()).toBe(0);
+    expect(await parked(f)).toBe(1);
+  }, 180_000);
+
   it("jitter stays within 20% of each wait", () => {
     for (const base of RETRY_SCHEDULE_MS) {
       expect(jittered(base, () => 0)).toBe(Math.round(base * 0.8));

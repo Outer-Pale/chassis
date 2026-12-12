@@ -1,5 +1,18 @@
 # @outer-pale/chassis-testing
 
+## 0.4.0
+
+### Minor Changes
+
+- 0141edd: Consumer and contract fixes from the December 2026 skeleton review:
+  
+  - A retry counts its attempt before it runs, so a crash mid-handler still moves toward parking (M8).
+  - A restarted subscription stops the old one first, so its retry timers don't run twice (M9).
+  - A final refusal on a retry, on redrive or in `outsideTransaction` mode drops the record with its audit instead of parking it (L10).
+  - Error text is stripped of NUL bytes before it is stored (L11).
+  - `trx.publish` refuses a payload over `MAX_PAYLOAD_BYTES` (600 000 bytes) at write time with `PayloadTooLargeError`, instead of the connector failing later (M11).
+  - `compareRevisions` also checks that a reader on the old revision accepts what the new one writes, so a relaxed constraint is breaking (M10).
+
 ## 0.3.1
 
 No changes in this release.

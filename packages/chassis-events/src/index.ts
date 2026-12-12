@@ -30,6 +30,7 @@ export {
   type EventsTrx,
   type EventsTrxExtras,
 } from "./events.js";
+export { MAX_PAYLOAD_BYTES, PayloadTooLargeError } from "./publish.js";
 export { FINAL_REFUSAL, isFinalRefusal } from "./consumer/final-refusal.js";
 export { messageContext, type RecordContext } from "./consumer/message-context.js";
 export { MESSAGE_CONTEXT, ON_BEHALF_OF, NoActorError, envelopeFromContext, type ContextColumns, type MessageContext } from "./context.js";

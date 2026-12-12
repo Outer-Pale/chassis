@@ -21,10 +21,33 @@ describe("compareRevisions", () => {
     expect(compareRevisions(base, next)).toEqual([]);
   });
 
-  it("accepts a relaxed constraint and a dropped required property", () => {
+  // Skeleton review 03-09: a consumer may still validate with the old revision (design-checkpoint 4.2 step 1c), so the
+  // old one must accept everything the new one allows. Relaxing is breaking; only an added optional property is not.
+  it("rejects a relaxed constraint and a dropped required property", () => {
     const next = clone();
     next.properties.n = { type: "integer", minimum: 0, maximum: 20 } as never;
     next.required = [];
+    const reasons = compareRevisions(base, next);
+    expect(reasons.some((r) => r.includes("maximum"))).toBe(true);
+    expect(reasons.some((r) => r.includes("minimum"))).toBe(true);
+    expect(reasons.some((r) => r.includes("is newly required"))).toBe(true);
+    expect(reasons.every((r) => r.startsWith("a reader on the old revision rejects it: "))).toBe(true);
+  });
+
+  it("rejects a wider enum, a wider type and a raised maxLength", () => {
+    const enumBase = { type: "object", properties: { k: { type: "string", enum: ["a"] } }, required: ["k"] };
+    expect(compareRevisions(enumBase, { ...enumBase, properties: { k: { type: "string", enum: ["a", "b"] } } })).not.toEqual([]);
+    const typeBase = { type: "object", properties: { k: { type: "integer" } }, required: ["k"] };
+    expect(compareRevisions(typeBase, { ...typeBase, properties: { k: { type: ["integer", "string"] } } })).not.toEqual([]);
+    expect(compareRevisions(typeBase, { ...typeBase, properties: { k: { type: "number" } } })).not.toEqual([]);
+    const lenBase = { type: "object", properties: { k: { type: "string", maxLength: 10 } }, required: ["k"] };
+    expect(compareRevisions(lenBase, { ...lenBase, properties: { k: { type: "string", maxLength: 20 } } })).not.toEqual([]);
+  });
+
+  it("accepts an added optional property, also inside an array item", () => {
+    const next = clone();
+    (next.properties as Record<string, unknown>).extra = { type: "string" };
+    (next.properties.tags.items.properties as Record<string, unknown>).more = { type: "integer" };
     expect(compareRevisions(base, next)).toEqual([]);
   });
 
@@ -50,6 +73,20 @@ describe("compareRevisions", () => {
     const next = clone();
     next.properties.id = { type: "string", format: "uuid" } as never;
     expect(compareRevisions(base, next)).toEqual(["#/properties/id: format changed or added"]);
+  });
+
+  it("rejects array items added or removed", () => {
+    const loose = clone() as unknown as { properties: { tags: { items?: unknown } } };
+    delete loose.properties.tags.items;
+    expect(compareRevisions(base, loose)).toEqual(["a reader on the old revision rejects it: #/properties/tags/items: items added"]);
+    expect(compareRevisions(loose, base)).toEqual(["#/properties/tags/items: items added"]);
+  });
+
+  it("reports each reason at one path, not only the first", () => {
+    const next = clone() as unknown as { required: string[]; properties: Record<string, unknown> };
+    next.properties.extra = { type: "string" };
+    next.required = ["extra"];
+    expect(compareRevisions(base, next)).toEqual(["#: extra is newly required", "a reader on the old revision rejects it: #: id is newly required"]);
   });
 
   it("fails closed on keywords outside the subset", () => {
