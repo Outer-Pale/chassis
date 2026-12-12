@@ -95,6 +95,30 @@ describe("authz", () => {
     const theirList = await app.inject({ method: "GET", url: "/v1/examples", headers: await as(OTHER) });
     expect(theirList.statusCode).toBe(200);
     expect((theirList.json() as { id: string }[]).map((e) => e.id)).not.toContain(id);
+
+    // Change and delete ask can_change (skeleton review H1): the other person can neither rename nor remove it.
+    const rename = await app.inject({ method: "PATCH", url: `/v1/examples/${id}`, headers: await as(OTHER, { "if-match": '"1"' }), payload: { name: "theirs" } });
+    expect(rename.statusCode).toBe(403);
+    const remove = await app.inject({ method: "DELETE", url: `/v1/examples/${id}`, headers: await as(OTHER, { "if-match": '"1"' }) });
+    expect(remove.statusCode).toBe(403);
+    const still = await app.inject({ method: "GET", url: `/v1/examples/${id}`, headers: await as(OWNER) });
+    expect(still.json()).toMatchObject({ id, name: "mine", version: 1 });
+    expect((await refusals()).map((r) => (r.payload as { action: string }).action).sort()).toEqual(["can_change", "can_read"]);
+  });
+
+  it("authz: an id that does not exist is a 404 with no refusal audit (skeleton review M17)", async () => {
+    const invented = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+    const before = (await readOutbox(pg, "{{ name }}")).filter((r) => r.type === "{{ name }}.audit.refusal.v1").length;
+    const read = await app.inject({ method: "GET", url: `/v1/examples/${invented}`, headers: await as(OTHER) });
+    expect(read.statusCode).toBe(404);
+    const unshare = await app.inject({
+      method: "DELETE",
+      url: `/v1/examples/${invented}/viewers/${OWNER}`,
+      headers: await as(OTHER, { "if-match": '"1"', "idempotency-key": "authz-invented-key-0123456789" }),
+    });
+    expect(unshare.statusCode).toBe(404);
+    const after = (await readOutbox(pg, "{{ name }}")).filter((r) => r.type === "{{ name }}.audit.refusal.v1").length;
+    expect(after).toBe(before);
   });
 
   it("authz: declarations export lists calls and the permissions target", () => {

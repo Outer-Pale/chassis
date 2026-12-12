@@ -20,9 +20,6 @@ const show = (row: { id: string; name: string; version: string | number | bigint
   version: Number(row.version),
 });
 
-/** The example as an OpenFGA object: its type, its id and the tenant it belongs to (checked before OpenFGA is asked). */
-const asObject = (row: { id: string; tenant_id: string }) => ({ type: EXAMPLE_TYPE, id: row.id, tenant: row.tenant_id });
-
 /**
  * `GET /v1/examples/{id}`: one example with its version as the strong ETag. Another tenant's row is a 404; a row the caller
  * may not read (`can_read`) is a 403, audited once a minute per person and example.
@@ -34,19 +31,23 @@ export const readExample: RouteDeclaration = {
   callers: "person",
   idempotent: "optional",
   schema: { params: Type.Object({ id: Id }), response: { 200: Example } },
-  handler: (request, reply) => {
+  handler: async (request, reply) => {
     const { id } = request.params as { id: string };
+    // The check runs before the transaction, so no pool connection is held while OpenFGA answers (chassis ADR 0008 R1).
+    await access().requireStored(request, "can_read", { aggregate: examples, id });
     return db().tx(request, async (trx) => {
-      const row = await trx.selectFrom("examples").select(["id", "name", "version", "tenant_id"]).where("id", "=", id).executeTakeFirst();
+      const row = await trx.selectFrom("examples").select(["id", "name", "version"]).where("id", "=", id).executeTakeFirst();
       if (row === undefined) throw new NotFoundError("example", id);
-      await access().require(request, "can_read", asObject(row));
       setEtag(reply, row.version);
       return show(row);
     });
   },
 };
 
-/** `GET /v1/examples`: the examples the caller may read, newest first, from the latest 50; one batch check per page. */
+/**
+ * `GET /v1/examples`: the latest 50 examples the caller may read, newest first. OpenFGA lists the ids first (`which`,
+ * capped by OpenFGA's list limit), then one short transaction reads those rows, so no check holds a pool connection.
+ */
 export const listExamples: RouteDeclaration = {
   method: "GET",
   path: "/v1/examples",
@@ -54,15 +55,20 @@ export const listExamples: RouteDeclaration = {
   callers: "person",
   idempotent: "optional",
   schema: { response: { 200: Type.Array(Example) } },
-  handler: (request) =>
-    db().tx(request, async (trx) => {
-      const rows = await trx.selectFrom("examples").select(["id", "name", "version", "tenant_id"]).orderBy("id", "desc").limit(50).execute();
-      const readable = await access().allowed(request, "can_read", rows.map(asObject));
-      return rows.filter((row) => readable.get(row.id) === true).map(show);
-    }),
+  handler: async (request) => {
+    const readable = await access().which(request, "can_read", EXAMPLE_TYPE);
+    if (readable.length === 0) return [];
+    return db().tx(request, async (trx) => {
+      const rows = await trx.selectFrom("examples").select(["id", "name", "version"]).where("id", "in", readable).orderBy("id", "desc").limit(50).execute();
+      return rows.map(show);
+    });
+  },
 };
 
-/** `PATCH /v1/examples/{id}`: renames an example. `If-Match` is required; a stale version is a 412. */
+/**
+ * `PATCH /v1/examples/{id}`: renames an example. Only someone who may change it (`can_change`) can; the check runs before
+ * the transaction. `If-Match` is required; a stale version is a 412.
+ */
 export const changeExample: RouteDeclaration = {
   method: "PATCH",
   path: "/v1/examples/{id}",
@@ -70,10 +76,11 @@ export const changeExample: RouteDeclaration = {
   callers: "person",
   idempotent: "optional",
   schema: { params: Type.Object({ id: Id }), body: Name, response: { 200: Example } },
-  handler: (request, reply) => {
+  handler: async (request, reply) => {
     const { id } = request.params as { id: string };
     const { name } = request.body as { name: string };
     const expected = ifMatch(request);
+    await access().requireStored(request, "can_change", { aggregate: examples, id });
     return db().tx(request, async (plain) => {
       // createDb does not carry the extension's types, so the handle is cast to the one that has `publish`.
       const trx = plain as EventsTrx<DB>;
@@ -86,7 +93,10 @@ export const changeExample: RouteDeclaration = {
   },
 };
 
-/** `DELETE /v1/examples/{id}`: removes an example. `If-Match` is required; a stale version is a 412. */
+/**
+ * `DELETE /v1/examples/{id}`: removes an example. Only someone who may change it (`can_change`) can; the check runs before
+ * the transaction. `If-Match` is required; a stale version is a 412.
+ */
 export const deleteExample: RouteDeclaration = {
   method: "DELETE",
   path: "/v1/examples/{id}",
@@ -94,9 +104,10 @@ export const deleteExample: RouteDeclaration = {
   callers: "person",
   idempotent: "optional",
   schema: { params: Type.Object({ id: Id }), response: { 200: Deleted } },
-  handler: (request) => {
+  handler: async (request) => {
     const { id } = request.params as { id: string };
     const expected = ifMatch(request);
+    await access().requireStored(request, "can_change", { aggregate: examples, id });
     return db().tx(request, async (plain) => {
       const trx = plain as EventsTrx<DB>;
       const deleted = await trx.delete(examples, id, expected);
@@ -139,9 +150,9 @@ const Person = Type.String({ pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 
 /**
  * `POST /v1/examples/{id}/viewers`: shares an example with another person of the tenant, who may then read it (D-31).
- * Only someone who may share (`can_share`) can. `If-Match` and `Idempotency-Key` are required. The share is a change of
- * the example (one changed event, Pitfall 4) and a viewer grant in the same transaction: a command on cmd.permissions,
- * and the direct call to permissions after commit (D-13).
+ * Only someone who may share (`can_share`) can; the check runs before the transaction. `If-Match` and `Idempotency-Key`
+ * are required. The share is a change of the example (one changed event, Pitfall 4) and a viewer grant in the same
+ * transaction: a command on cmd.permissions, and the direct call to permissions after commit (D-13).
  */
 export const shareExample: RouteDeclaration = {
   method: "POST",
@@ -150,15 +161,13 @@ export const shareExample: RouteDeclaration = {
   callers: "person",
   idempotent: "required",
   schema: { params: Type.Object({ id: Id }), body: Type.Object({ user: Person }), response: { 200: Example } },
-  handler: (request, reply) => {
+  handler: async (request, reply) => {
     const { id } = request.params as { id: string };
     const { user } = request.body as { user: string };
     const expected = ifMatch(request);
+    await access().requireStored(request, "can_share", { aggregate: examples, id });
     return db().tx(request, async (plain) => {
       const trx = plain as EventsTrx<DB> & GrantTrxExtras;
-      const row = await trx.selectFrom("examples").select(["id", "tenant_id"]).where("id", "=", id).executeTakeFirst();
-      if (row === undefined) throw new NotFoundError("example", id);
-      await access().require(request, "can_share", asObject(row));
       const changed = await trx.change(examples, id, expected, () => ({}));
       const body = show(changed.row as { id: string; name: string; version: string | number | bigint });
       await trx.publish(changed, exampleChanged.type, body);
@@ -184,9 +193,8 @@ export const unshareExample: RouteDeclaration = {
   schema: { params: Type.Object({ id: Id, user: Person }), response: { 200: Example } },
   handler: async (request, reply) => {
     const { id, user } = request.params as { id: string; user: string };
-    // No transaction is open yet, so the object's tenant is the caller's: row-level security keeps every read to it.
-    const tenant = (request as { caller?: { tenant?: string } }).caller?.tenant ?? "";
-    await access().require(request, "can_share", { type: EXAMPLE_TYPE, id, tenant });
+    // The row is read before the check, so an id that does not exist is a 404 and writes no refusal audit.
+    await access().requireStored(request, "can_share", { aggregate: examples, id });
     await access().revoke(request, { aggregate: examples, id }, { relation: "viewer", user: `user:${user}` });
     const expected = ifMatch(request);
     return db().tx(request, async (plain) => {
