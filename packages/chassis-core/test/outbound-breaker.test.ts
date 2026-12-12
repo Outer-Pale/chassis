@@ -82,13 +82,32 @@ describe("outbound-breaker (finding S-1)", () => {
     expect(r.reports).toEqual([]);
   });
 
-  it("breaker-10-of-20-closed: 10 failures in 20 calls leave it closed", async () => {
+  it("breaker-9-of-20-closed: 9 failures in 20 calls leave it closed", async () => {
     const r = await rig();
-    for (let i = 0; i < 10; i++) await attempt(r, 200);
-    for (let i = 0; i < 10; i++) expect(await attempt(r, 503)).toBe("UpstreamError");
+    for (let i = 0; i < 11; i++) await attempt(r, 200);
+    for (let i = 0; i < 9; i++) expect(await attempt(r, 503)).toBe("UpstreamError");
     expect(r.hits()).toBe(20);
     expect(await attempt(r, 200)).toBe("200");
     expect(r.hits()).toBe(21);
+    expect(r.reports).toEqual([]);
+  });
+
+  it("breaker-10-of-20-open: exactly half failing opens it (Harry, 12 Dec 2026)", async () => {
+    const r = await rig();
+    for (let i = 0; i < 10; i++) await attempt(r, 200);
+    for (let i = 0; i < 10; i++) expect(await attempt(r, 503)).toBe("UpstreamError");
+    expect(await attempt(r, 200)).toBe("OutboundUnavailable");
+    expect(r.hits()).toBe(20);
+  });
+
+  it("breaker-window-by-time: calls older than 10 s no longer count, however quiet the target was", async () => {
+    const r = await rig();
+    for (let i = 0; i < 15; i++) await attempt(r, 503);
+    vi.setSystemTime(Date.now() + 11_000);
+    for (let i = 0; i < 12; i++) await attempt(r, 200);
+    for (let i = 0; i < 8; i++) expect(await attempt(r, 503)).toBe("UpstreamError");
+    // 8 of the last 20: closed. With the 15 old failures still counted it would be 23 of 35.
+    expect(await attempt(r, 200)).toBe("200");
     expect(r.reports).toEqual([]);
   });
 
@@ -146,6 +165,32 @@ describe("outbound-breaker (finding S-1)", () => {
     expect(r.reports).toEqual([{ target: "a", event: "chassis.outbound.breaker_open" }]);
     const err = await r.call().catch((e: unknown) => e as OutboundUnavailable);
     expect((err as OutboundUnavailable).retryable).toBe(true);
+  });
+
+  it("breaker-threshold-1-and-no-minimum: a threshold of 1 opens only when every call fails, and minimumRps 0 needs one call", async () => {
+    const counter = { n: 0 };
+    const status = { value: 503 };
+    const edge = { ...noRetries, breaker: { ...noRetries.breaker, threshold: 1, minimumRps: 0 } };
+    const outbound = createOutbound({
+      targets: { a: { url: await startServer(status, counter) } },
+      settings: { default: edge, openfga: edge, permissions: edge, edgeAuth: edge },
+      report: () => {},
+    });
+    outbounds.push(outbound);
+    const call = () => outbound.request("a", { method: "GET", path: "/", remainingMs: 5_000 }).then((r) => String(r.status), (e: Error) => e.constructor.name);
+    status.value = 200;
+    expect(await call()).toBe("200");
+    status.value = 503;
+    expect(await call()).toBe("UpstreamError");
+    // 1 of 2 failed: below a threshold of 1, so still closed.
+    status.value = 200;
+    expect(await call()).toBe("200");
+    vi.setSystemTime(Date.now() + 11_000);
+    status.value = 503;
+    expect(await call()).toBe("UpstreamError");
+    // The window now holds that one failed call alone: every call failed, so it is open.
+    expect(await call()).toBe("OutboundUnavailable");
+    expect(counter.n).toBe(4);
   });
 
   it("breaker-per-target: an open breaker on target a does not affect target b", async () => {

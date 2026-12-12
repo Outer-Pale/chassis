@@ -1,7 +1,7 @@
 import { metrics } from "@opentelemetry/api";
 import type { ObservableResult } from "@opentelemetry/api";
-import { BrokenCircuitError, CircuitState, SamplingBreaker, circuitBreaker, handleWhen } from "cockatiel";
-import type { CircuitBreakerPolicy } from "cockatiel";
+import { BrokenCircuitError, CircuitState, circuitBreaker, handleWhen } from "cockatiel";
+import type { CircuitBreakerPolicy, IBreaker } from "cockatiel";
 import { TARGET_DEFAULTS } from "./config.js";
 import type { TargetSettingsType } from "./config.js";
 import { UpstreamError } from "./errors.js";
@@ -27,8 +27,50 @@ export interface S1Breaker {
 export const BREAKER_STATE_GAUGE = "chassis.outbound.breaker.state";
 
 /**
+ * The S-1 window: the calls of the last `windowMs`, by time. It opens when at least `threshold` of them failed (50% or
+ * more: Harry, 12 Dec 2026) and there were at least `minimumRps` per second of the window (at least one call). cockatiel's
+ * SamplingBreaker opens only above the threshold, keeps old calls in the window while traffic is low, and refuses a
+ * threshold of 1 (skeleton review L14).
+ */
+class S1Window implements IBreaker {
+  private calls: { at: number; ok: boolean }[] = [];
+  private readonly threshold: number;
+  private readonly windowMs: number;
+  private readonly minimumCalls: number;
+  constructor(threshold: number, windowMs: number, minimumRps: number) {
+    this.threshold = threshold;
+    this.windowMs = windowMs;
+    this.minimumCalls = Math.max(1, Math.ceil((minimumRps * windowMs) / 1000));
+  }
+  get state(): unknown {
+    return { calls: this.calls };
+  }
+  set state(value: unknown) {
+    this.calls = (value as { calls: { at: number; ok: boolean }[] }).calls;
+  }
+  success(state: CircuitState): void {
+    if (state === CircuitState.HalfOpen) this.calls = [];
+    this.push(true);
+  }
+  failure(state: CircuitState): boolean {
+    this.push(false);
+    if (state !== CircuitState.Closed) return true;
+    if (this.calls.length < this.minimumCalls) return false;
+    const failures = this.calls.filter((c) => !c.ok).length;
+    return failures >= this.threshold * this.calls.length;
+  }
+  private push(ok: boolean): void {
+    const now = Date.now();
+    this.calls.push({ at: now, ok });
+    let drop = 0;
+    while (drop < this.calls.length && now - this.calls[drop]!.at >= this.windowMs) drop += 1;
+    if (drop > 0) this.calls.splice(0, drop);
+  }
+}
+
+/**
  * The breaker of finding S-1 (checkpoint-scenarios S5), on for every target with no switch to turn it off (ADR 0020).
- * It opens when MORE than 50% of the calls in a 10 s window fail, at least 20 calls in that window, stays open 5 s,
+ * It opens when 50% or more of the calls in the last 10 s fail, at least 20 calls in that window, stays open 5 s,
  * then lets one probe call through. `minimumRps: 2` over the 10 s window is "at least 20 calls in 10 s".
  * Only `UpstreamError` counts: network errors and 502, 503, 504. A 4xx never does.
  */
@@ -38,7 +80,7 @@ export function s1Breaker(options: { target: string; report: OutboundReport; set
     handleWhen((error) => error instanceof UpstreamError),
     {
       halfOpenAfter: b.halfOpenAfterMs,
-      breaker: new SamplingBreaker({ threshold: b.threshold, duration: b.windowMs, minimumRps: b.minimumRps }),
+      breaker: new S1Window(b.threshold, b.windowMs, b.minimumRps),
     },
   );
   let openedAt = 0;

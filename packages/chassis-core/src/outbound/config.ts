@@ -10,7 +10,7 @@ export const TargetSettings = Type.Object(
           default: 0.5,
           exclusiveMinimum: 0,
           maximum: 1,
-          description: "The breaker opens when more than this share of calls in the window fail.",
+          description: "The breaker opens when this share of the calls in the window, or more, fail.",
         }),
         windowMs: Type.Integer({ default: 10_000, minimum: 1, description: "Length of the sampling window." }),
         minimumRps: Type.Number({
