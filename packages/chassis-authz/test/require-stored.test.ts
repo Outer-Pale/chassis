@@ -20,6 +20,7 @@ function rig(stored: number | undefined, allow: boolean) {
   const checked: ObjectRef[] = [];
   const requireStored = createRequireStored({
     service: "sample-svc",
+    declared: new Set(["sample_svc_example#can_change"]),
     versions: () => reader,
     require: async (_ctx, _relation, object) => {
       events.push("check");
@@ -31,7 +32,7 @@ function rig(stored: number | undefined, allow: boolean) {
   return { requireStored, events, reads, checked };
 }
 
-const request = (caller?: object) => ({ headers: {}, caller, budgetMs: 2000 });
+const request = (caller?: object, extra: Record<string | symbol, unknown> = { budgetMs: 2000 }) => ({ headers: {}, caller, ...extra });
 
 describe("authz.requireStored", () => {
   it("require-stored-reads-then-checks: reads the row for the caller's tenant, then checks it as that tenant's object", async () => {
@@ -62,5 +63,22 @@ describe("authz.requireStored", () => {
     await expect(r.requireStored(request(), "can_change", { aggregate: examples, id: ID })).rejects.toBeInstanceOf(ProblemException);
     expect(r.events).toEqual(["check"]);
     expect(r.checked[0]?.tenant).toBe("");
+  });
+
+  it("require-stored-undeclared: an undeclared relation throws before any read", async () => {
+    const r = rig(undefined, true);
+    await expect(r.requireStored(request({ sub: "u", tenant: TENANT }), "can_shred", { aggregate: examples, id: ID })).rejects.toThrow(/not declared/);
+    expect(r.events).toEqual([]);
+  });
+
+  it("require-stored-deadline: the request deadline bounds the read, and a spent one is a 504 with no read", async () => {
+    const r = rig(1, true);
+    await r.requireStored(request({ sub: "u", tenant: TENANT }, { [Symbol.for("chassis.deadline")]: 1800 }), "can_change", { aggregate: examples, id: ID });
+    expect(r.reads[0]?.remainingMs).toBe(750);
+    const spent = await r
+      .requireStored(request({ sub: "u", tenant: TENANT }, { [Symbol.for("chassis.deadline")]: 1020 }), "can_change", { aggregate: examples, id: ID })
+      .catch((e: unknown) => e);
+    expect((spent as ProblemException).problem).toMatchObject({ status: 504, code: "deadline-exceeded" });
+    expect(r.reads).toHaveLength(1);
   });
 });

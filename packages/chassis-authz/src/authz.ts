@@ -135,6 +135,7 @@ export function authz(options: AuthzOptions): Authz {
   });
   const requireStored = createRequireStored({
     service: options.service,
+    declared,
     versions: () => {
       if (db === undefined) throw new Error(`${options.service}: authz.requireStored was called before authz.useDb(db)`);
       return storedVersionReader(db);
