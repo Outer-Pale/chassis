@@ -60,7 +60,7 @@ export function createInternalTokenVerifier(options: VerifierOptions): (token: s
         audience: options.audience,
         requiredClaims: ["sub", "client_id", "jti", "iat"],
         maxTokenAge: "60s",
-        clockTolerance: "30s",
+        clockTolerance: "5s",
       }));
     } catch (e) {
       if (isBadToken(e)) throw refused((e as errors.JOSEError).code);

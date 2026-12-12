@@ -69,6 +69,7 @@ describe("the refusal table (REQ-4.4, IDN-02 service side)", () => {
     ["HS256 signed with the public key", async () => withToken(await mintInternalToken({ aud: AUDIENCE }, { jwks, alg: "HS256" }))],
     ["no jti", async () => withToken(await mintInternalToken({ aud: AUDIENCE }, { jwks, omit: ["jti"] }))],
     ["expired", async () => withToken(await mintInternalToken({ aud: AUDIENCE }, { jwks, expiresIn: -120 }))],
+    ["expired 10 s ago, beyond the 5 s clock tolerance (skeleton review)", async () => withToken(await mintInternalToken({ aud: AUDIENCE }, { jwks, expiresIn: -10 }))],
     ["wrong iss", async () => withToken(await mintInternalToken({ aud: AUDIENCE, iss: "http://elsewhere:8080" }, { jwks }))],
   ];
   for (const [name, headers] of cases) {
