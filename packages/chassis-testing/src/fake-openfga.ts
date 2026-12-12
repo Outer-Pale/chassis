@@ -1,8 +1,11 @@
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 
-/** How the next calls fail: a 503, no answer at all, or a 200 whose body is not JSON. */
-export type FakeOpenFgaFailure = "503" | "hang" | "malformed";
+/**
+ * How the next calls fail: a 503, no answer at all, a 200 whose body is not JSON, or OpenFGA's 400 for a tuple the
+ * model cannot hold (`invalid`).
+ */
+export type FakeOpenFgaFailure = "503" | "hang" | "malformed" | "invalid";
 
 /** One call the fake received, whether or not it answered it. */
 export interface FakeOpenFgaRequest {
@@ -82,6 +85,10 @@ export async function startFakeOpenFga(options: FakeOpenFgaOptions): Promise<Fak
         if (failures.kind === "malformed") {
           res.writeHead(200, { "content-type": "application/json" });
           res.end("{not json");
+          return;
+        }
+        if (failures.kind === "invalid") {
+          json(res, 400, { code: "invalid_tuple", message: "Invalid tuple 'x'. Reason: injected invalid tuple" });
           return;
         }
         json(res, 503, { code: "service_unavailable", message: "injected failure" });

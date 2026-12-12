@@ -1,5 +1,11 @@
 # @outer-pale/chassis-core
 
+## 0.5.0
+
+### Minor Changes
+
+- The S-1 breaker opens when 50% or more of the calls in the last 10 s fail (Harry, 12 Dec 2026), counts only the calls of the last 10 s however quiet the target was, and accepts a threshold of 1 and a `minimumRps` of 0 (skeleton review L14). It replaces cockatiel's `SamplingBreaker` with a small time window of its own.
+
 ## 0.4.0
 
 No changes in this release.

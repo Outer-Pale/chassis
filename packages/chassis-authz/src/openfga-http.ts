@@ -3,6 +3,7 @@ import type { TSchema } from "typebox";
 import Value from "typebox/value";
 import { OutboundDeadline, OutboundUnavailable, UpstreamError } from "@outer-pale/chassis-core";
 import type { Outbound } from "@outer-pale/chassis-core";
+import { FINAL_REFUSAL } from "@outer-pale/chassis-events";
 import { ProblemException, problem } from "@outer-pale/chassis-http";
 
 /** How fresh an answer must be. */
@@ -26,6 +27,33 @@ const WriteAnswer = Type.Object({});
 
 const cannot = (detail: string): ProblemException =>
   new ProblemException(problem("authz-unavailable", 503, { detail, retryable: true }));
+
+/**
+ * OpenFGA's 400 for a tuple the model can never hold (a computed relation, a subject type, userset or wildcard the
+ * relation does not take, a malformed field): `invalid_tuple` from a check, "Invalid tuple" from a write (OpenFGA
+ * v1.23.0). A relation or type the model does not have ("... not found") is not final: a newer model may add it and
+ * `permissions` may not have restarted on that model's id yet, so it stays a 503 and is retried. Any other 400, such as
+ * a wrong store or model id, stays a 503.
+ */
+function invalidReason(raw: Buffer): string | undefined {
+  let answer: { code?: unknown; message?: unknown };
+  try {
+    answer = JSON.parse(raw.toString("utf8")) as { code?: unknown; message?: unknown };
+  } catch {
+    return undefined;
+  }
+  const message = typeof answer.message === "string" ? answer.message : "";
+  if (/ not found\b/.test(message)) return undefined;
+  if (answer.code === "invalid_tuple" || /^(Invalid tuple |invalid relation: )/.test(message)) return message.slice(0, 500);
+  return undefined;
+}
+
+/** A tuple OpenFGA refuses under the model: 422, not retryable, and final in a message handler (M14). */
+const invalid = (reason: string): ProblemException =>
+  Object.assign(
+    new ProblemException(problem("relationship-invalid", 422, { detail: `OpenFGA refused the relationship: ${reason}`, retryable: false })),
+    { [FINAL_REFUSAL]: true },
+  );
 
 /** Whether a tuple's fields fit OpenFGA's limits and carry no separator an id could smuggle in. */
 export function tupleFits(t: TupleKey): boolean {
@@ -56,18 +84,21 @@ export interface OpenFgaHttp {
     change: { writes?: readonly TupleKey[]; deletes?: readonly TupleKey[] },
     remainingMs: number,
   ): Promise<void>;
+  /** Throws 422 `relationship-invalid` when the model can never hold the tuple; writes nothing. */
+  validate(tuple: TupleKey, remainingMs: number): Promise<void>;
 }
 
 /**
  * OpenFGA's HTTP API through the outbound client's `openfga` target, so the breaker and bulkhead apply (D-09).
  * Every answer is checked against a TypeBox schema. Anything that is not a valid answer (breaker open, network error,
  * any non-200 status, a body that does not fit) throws a 503 Problem with `retryable: true`; a spent budget throws 504.
+ * The one exception: a write or `validate` whose tuple the model can never hold throws 422 `relationship-invalid`, final.
  * Nothing here returns "allowed" except a valid `{ allowed: true }`.
  */
 export function openFgaHttp(options: OpenFgaHttpOptions): OpenFgaHttp {
   const base = `/stores/${encodeURIComponent(options.storeId)}`;
 
-  async function post<T>(path: string, body: unknown, schema: TSchema, remainingMs: number): Promise<T> {
+  async function post<T>(path: string, body: unknown, schema: TSchema, remainingMs: number, tupleWrite = false): Promise<T> {
     let status: number;
     let raw: Buffer;
     try {
@@ -87,6 +118,10 @@ export function openFgaHttp(options: OpenFgaHttpOptions): OpenFgaHttp {
       if (error instanceof OutboundUnavailable) throw cannot("the permission check could not be made (OpenFGA unavailable)");
       if (error instanceof UpstreamError) throw cannot("the permission check could not be made (OpenFGA failed)");
       throw error;
+    }
+    if (status === 400 && tupleWrite) {
+      const reason = invalidReason(raw);
+      if (reason !== undefined) throw invalid(reason);
     }
     if (status !== 200) throw cannot(`the permission check could not be made (OpenFGA answered ${status})`);
     let parsed: unknown;
@@ -136,7 +171,12 @@ export function openFgaHttp(options: OpenFgaHttpOptions): OpenFgaHttp {
       if (change.deletes !== undefined && change.deletes.length > 0) {
         body.deletes = { tuple_keys: change.deletes.map(tupleKey), on_missing: "ignore" };
       }
-      await post("write", body, WriteAnswer, remainingMs);
+      await post("write", body, WriteAnswer, remainingMs, true);
+    },
+    async validate(tuple, remainingMs) {
+      // A check with the tuple as a contextual tuple: OpenFGA validates it exactly as a write would, and stores nothing.
+      const key = tupleKey(tuple);
+      await post("check", { tuple_key: key, contextual_tuples: { tuple_keys: [key] } }, CheckAnswer, remainingMs, true);
     },
   };
 }

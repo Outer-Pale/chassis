@@ -330,7 +330,7 @@ export interface FakeOpenFga {
 }
 
 // @public
-export type FakeOpenFgaFailure = "503" | "hang" | "malformed";
+export type FakeOpenFgaFailure = "503" | "hang" | "malformed" | "invalid";
 
 // @public (undocumented)
 export interface FakeOpenFgaOptions {

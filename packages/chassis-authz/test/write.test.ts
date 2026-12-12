@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { writeRelationship } from "../src/write.js";
+import { FINAL_REFUSAL } from "@outer-pale/chassis-events";
+import { ProblemException } from "@outer-pale/chassis-http";
+import { validateRelationship, writeRelationship } from "../src/write.js";
 import { KEY, MODEL, STORE, obj, problemOf, request, rig } from "./rig.js";
 import type { Rig } from "./rig.js";
 
@@ -43,5 +45,35 @@ describe("@outer-pale/chassis-authz/write", () => {
     r.fake.failNext(1, "503");
     expect(await problemOf(writeRelationship(deps(), { op: "grant", tuple }))).toEqual({ status: 503, retryable: true, code: "authz-unavailable" });
     expect(await r.authz.can(request("P"), "can_read", obj("1"))).toBe(false);
+  });
+
+  it("write-invalid-final: OpenFGA's 400 for a tuple the model cannot hold is 422 relationship-invalid, final", async () => {
+    r.fake.failNext(1, "invalid");
+    const error = await writeRelationship(deps(), { op: "grant", tuple }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProblemException);
+    expect((error as ProblemException).problem).toMatchObject({ status: 422, retryable: false, code: "relationship-invalid" });
+    expect((error as Record<symbol, unknown>)[FINAL_REFUSAL]).toBe(true);
+  });
+
+  it("write-wrong-key-unavailable: a 401 (wrong key) stays 503 retryable", async () => {
+    const wrong = { outbound: r.outbound, settings, key: "wrong-key" };
+    // The fake answers 401 to a wrong key; any non-200 other than a tuple refusal is 503.
+    expect(await problemOf(writeRelationship(wrong, { op: "grant", tuple }))).toEqual({ status: 503, retryable: true, code: "authz-unavailable" });
+  });
+
+  it("validate-writes-nothing: validateRelationship checks with the tuple as a contextual tuple and writes nothing", async () => {
+    await validateRelationship(deps(), tuple);
+    expect(writes()).toHaveLength(0);
+    const calls = r.fake.requests();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe(`/stores/${STORE}/check`);
+    expect(calls[0]?.body).toEqual({ tuple_key: tuple, contextual_tuples: { tuple_keys: [tuple] }, authorization_model_id: MODEL });
+  });
+
+  it("validate-invalid-and-unavailable: a refused tuple is 422 final; OpenFGA down is 503 retryable", async () => {
+    r.fake.failNext(1, "invalid");
+    expect(await problemOf(validateRelationship(deps(), tuple))).toEqual({ status: 422, retryable: false, code: "relationship-invalid" });
+    r.fake.failNext(1, "503");
+    expect(await problemOf(validateRelationship(deps(), tuple))).toEqual({ status: 503, retryable: true, code: "authz-unavailable" });
   });
 });

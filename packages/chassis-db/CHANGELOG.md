@@ -1,5 +1,12 @@
 # @outer-pale/chassis-db
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @outer-pale/chassis-core@0.5.0
+
 ## 0.4.0
 
 ### Patch Changes
