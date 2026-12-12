@@ -146,6 +146,8 @@ export function startEventsWith(options: StartEventsOptions, hooks: StartEventsH
       await subscription.closed;
       running.delete(subscriber);
       if (stopping) return;
+      // The ended subscription's retrier and parked gauge stop here; otherwise each restart adds one (skeleton review 03-06).
+      await subscription.stop().catch(() => undefined);
       down.set(subscriber, "consumer ended");
       options.logger?.warn("consumer ended; restarting", { subscriber });
       await wait(waitFor(0));

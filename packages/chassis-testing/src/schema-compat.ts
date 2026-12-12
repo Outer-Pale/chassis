@@ -100,6 +100,11 @@ function compare(old: Schema, next: Schema, path: string, out: string[]): void {
  * compatible addition, empty when it is. A schema outside the checked subset gives reasons that
  * start with "unknown keyword": the checker never passes what it cannot fully compare.
  * A new required property counts as breaking (RESEARCH A6, the conservative reading).
+ *
+ * Both directions are checked (skeleton review 03-09): the new revision must accept every payload the old one did, and
+ * the old one, which a consumer may still validate with (design-checkpoint 4.2 step 1c), must accept every payload the
+ * new one allows, apart from added optional properties (`additionalProperties` is always true). So a required property
+ * made optional, a wider enum or type, or a raised `maxLength` is breaking too.
  */
 export function compareRevisions(old: unknown, next: unknown): string[] {
   const out: string[] = [];
@@ -107,5 +112,15 @@ export function compareRevisions(old: unknown, next: unknown): string[] {
   unknownKeywords(next, "#", out);
   if (out.length > 0) return [...new Set(out)];
   compare(old as Schema, next as Schema, "#", out);
-  return out;
+  const back: string[] = [];
+  compare(next as Schema, old as Schema, "#", back);
+  // A property only the new revision has is an addition; one only the old has was already reported above,
+  // as is any path the forward pass already named (a type change shows in both directions).
+  const named = new Set(out.map((reason) => reason.slice(0, reason.indexOf(": "))));
+  for (const reason of back) {
+    if (reason.endsWith(": property removed or renamed")) continue;
+    if (named.has(reason.slice(0, reason.indexOf(": ")))) continue;
+    out.push(`a reader on the old revision rejects it: ${reason}`);
+  }
+  return [...new Set(out)];
 }

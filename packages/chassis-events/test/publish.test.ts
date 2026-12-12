@@ -14,6 +14,8 @@ import type { TestPostgres } from "@outer-pale/chassis-testing";
 import {
   ChangeWithoutEventError,
   InvalidEventPayloadError,
+  MAX_PAYLOAD_BYTES,
+  PayloadTooLargeError,
   MESSAGE_CONTEXT,
   NotAResultOfThisTransactionError,
   UndeclaredEventTypeError,
@@ -166,6 +168,28 @@ describe("trx.publish", () => {
     expect((err as InvalidEventPayloadError).message).toContain("name");
     expect(await rows()).toHaveLength(before);
     expect(await q(`select count(*) from examples where tenant_id = '${tenant}'`)).toBe("0");
+  });
+
+  it("payload-too-large-refused-at-write: a payload over the limit fails the change, so the connector never meets it (03-08)", async () => {
+    const db = open();
+    const tenant = randomUUID();
+    const before = (await rows()).length;
+    const big = { name: "x".repeat(MAX_PAYLOAD_BYTES) };
+    const err = await db
+      .tx(requestCtx(tenant), async (trx) => {
+        const r = await trx.create(examples, { name: "x" });
+        await asEvents(trx).publish(r, "sample.example.created.v1", big);
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PayloadTooLargeError);
+    expect((err as PayloadTooLargeError).bytes).toBe(MAX_PAYLOAD_BYTES + 11);
+    expect(await rows()).toHaveLength(before);
+    // At the limit is accepted.
+    await db.tx(requestCtx(tenant), async (trx) => {
+      const r = await trx.create(examples, { name: "x" });
+      await asEvents(trx).publish(r, "sample.example.created.v1", { name: "x".repeat(MAX_PAYLOAD_BYTES - 11) });
+    });
+    expect(await rows()).toHaveLength(before + 1);
   });
 
   it("publish-requires-change-result", async () => {
