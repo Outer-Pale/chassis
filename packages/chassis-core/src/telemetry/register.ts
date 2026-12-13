@@ -1,4 +1,5 @@
 import { NodeSDK } from "@opentelemetry/sdk-node";
+import { startEventLoopDelay } from "./event-loop.js";
 import { setTelemetryShutdown } from "./shutdown.js";
 
 // Loaded with `node --import @outer-pale/chassis-core/register`. The SDK reads
@@ -8,6 +9,7 @@ import { setTelemetryShutdown } from "./shutdown.js";
 // at shutdown; chassis-http's metrics.test.ts pins that default (06-01).
 const sdk = new NodeSDK();
 sdk.start();
+startEventLoopDelay();
 
 let stopping: Promise<void> | undefined;
 const shutdown = (): Promise<void> => (stopping ??= sdk.shutdown().catch(() => undefined));

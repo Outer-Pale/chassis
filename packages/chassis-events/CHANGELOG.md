@@ -1,5 +1,13 @@
 # @outer-pale/chassis-events
 
+## 0.8.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @outer-pale/chassis-core@0.8.0
+  - @outer-pale/chassis-db@0.8.0
+
 ## 0.7.0
 
 ### Patch Changes

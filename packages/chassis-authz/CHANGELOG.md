@@ -1,5 +1,19 @@
 # @outer-pale/chassis-authz
 
+## 0.8.0
+
+### Minor Changes
+
+- ADR 0018's missing chassis metrics (OP-393, review findings 06-11 and 08-11): `http.client.request.duration` for every outbound call, `chassis.authz.check.duration` for checks, batch checks and lists at OpenFGA, `db.client.connection.count` and `db.client.connection.pending_requests` for each pool, and `nodejs.eventloop.delay.p99`, started by `@outer-pale/chassis-core/register`. `docs/metrics.md` lists them.
+
+### Patch Changes
+
+- Updated dependencies
+  - @outer-pale/chassis-core@0.8.0
+  - @outer-pale/chassis-db@0.8.0
+  - @outer-pale/chassis-events@0.8.0
+  - @outer-pale/chassis-http@0.8.0
+
 ## 0.7.0
 
 ### Minor Changes

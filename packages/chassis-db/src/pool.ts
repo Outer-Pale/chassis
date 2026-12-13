@@ -1,6 +1,7 @@
 import type { Lifecycle } from "@outer-pale/chassis-core";
 import { Kysely, PostgresDialect } from "kysely";
 import pg from "pg";
+import { observePool } from "./pool-metrics.js";
 import { databaseReady } from "./ready.js";
 import { dbName } from "./settings.js";
 import type { DbSettings } from "./settings.js";
@@ -62,11 +63,15 @@ export function createDb<DB = unknown>(opts: CreateDbOptions): Db<DB> {
   // would crash the process. The error still fails the client's next query, and the pool drops it on release.
   pool.on("connect", (client) => client.on("error", () => undefined));
   const kysely = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
+  const unobserve = observePool(pool, `${db}_${opts.role ?? "app"}`);
   const result: Db<DB> = {
     tx: makeTx<DB>(kysely, settings.defaultStatementTimeoutMs, opts.extensions),
     session: makeSession(pool),
     pool,
-    destroy: () => kysely.destroy(),
+    destroy: () => {
+      unobserve();
+      return kysely.destroy();
+    },
   };
   if (opts.lifecycle && opts.migrations) opts.lifecycle.addReadinessCheck("database", databaseReady(result, opts.migrations));
   return result;
