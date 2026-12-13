@@ -111,6 +111,15 @@ describe("readRelationship against a real OpenFGA (skeleton review M13, M15)", (
     expect(await readRelationship(deps, { object: "doc:r3", relation: "viewer", user: "user:*" })).toBe(true);
   });
 
+  it("missing-store: an empty answer from a store that does not exist is 503, not false", async () => {
+    const wrong = { ...deps, settings: { ...deps.settings, storeId: "01HXXXXXXXXXXXXXXXXXXXXXXX" } };
+    expect(await problemOf(readRelationship(wrong, { object: "doc:r1", relation: "owner", user: "user:a" }))).toEqual({
+      status: 503,
+      retryable: true,
+      code: "authz-unavailable",
+    });
+  });
+
   it("unavailable: OpenFGA unreachable answers 503 retryable", async () => {
     const dead = createOutbound({
       targets: { openfga: { url: "http://127.0.0.1:9" } },

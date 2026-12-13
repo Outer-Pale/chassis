@@ -98,6 +98,10 @@ export async function startFakeOpenFga(options: FakeOpenFgaOptions): Promise<Fak
         json(res, 401, { code: "unauthenticated", message: "missing or wrong key" });
         return;
       }
+      if (req.method === "GET" && path === base) {
+        json(res, 200, { id: options.storeId, name: "fake" });
+        return;
+      }
       if (req.method !== "POST" || parseError || typeof body !== "object" || body === null) {
         json(res, 400, { code: "invalid_input", message: "a JSON object body is required" });
         return;

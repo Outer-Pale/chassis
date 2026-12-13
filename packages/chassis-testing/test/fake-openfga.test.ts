@@ -56,6 +56,11 @@ test("fake-read: a full tuple key answers that tuple when stored, and no tuples 
   expect(await (await post("/read", { tuple_key: tuple("user:bob") })).json()).toEqual({ tuples: [], continuation_token: "" });
 });
 
+test("fake-get-store: GET on the store answers 200, as OpenFGA does for a store that exists", async () => {
+  const r = await fetch(`${fake.url}/stores/${STORE}`, { headers: { authorization: `Bearer ${KEY}` } });
+  expect(r.status).toBe(200);
+});
+
 test("fake-write: duplicate writes and missing deletes change the set and never error", async () => {
   const write = { writes: { tuple_keys: [tuple("user:cy")], on_duplicate: "ignore" } };
   expect((await post("/write", write)).status).toBe(200);
