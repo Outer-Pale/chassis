@@ -30,8 +30,8 @@ const read = (): number[] => {
 const tick = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 describe("event-loop delay gauge", () => {
-  it("reports the p99 delay in seconds over each interval, then starts afresh, and stops", async () => {
-    const stop = startEventLoopDelay();
+  it("reports the p99 delay in seconds over the window, the same to every reader, then starts afresh, and stops", async () => {
+    const stop = startEventLoopDelay(400);
     expect(name).toBe(EVENT_LOOP_DELAY_P99);
     expect(unit).toBe("s");
     await tick(60);
@@ -44,7 +44,9 @@ describe("event-loop delay gauge", () => {
     const [blocked] = read();
     expect(blocked).toBeGreaterThan(0.1);
     expect(blocked).toBeLessThan(5);
-    await tick(100);
+    // A second reader in the same window sees the same delay.
+    expect(read()[0]).toBe(blocked);
+    await tick(450);
     const [quiet] = read();
     expect(quiet).toBeLessThan(0.1);
     stop();

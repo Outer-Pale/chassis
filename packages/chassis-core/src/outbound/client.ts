@@ -182,7 +182,12 @@ export function createOutbound(options: CreateOutboundOptions): Outbound {
       try {
         const res = await context.with(trace.setSpan(context.active(), span), () => inner.request(name, sent));
         span.setAttribute("http.response.status_code", res.status);
-        duration.record((performance.now() - started) / 1000, { ...attributes, "http.response.status_code": res.status });
+        duration.record((performance.now() - started) / 1000, {
+          ...attributes,
+          "http.response.status_code": res.status,
+          // The HTTP conventions: an answer of 400 or more is an error, named by its status.
+          ...(res.status >= 400 ? { "error.type": String(res.status) } : {}),
+        });
         return res;
       } catch (error) {
         span.setStatus({ code: SpanStatusCode.ERROR });

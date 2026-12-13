@@ -25,7 +25,7 @@ metrics.setGlobalMeterProvider({
 let server: Server;
 let url: string;
 beforeAll(async () => {
-  server = createServer((req, res) => void res.writeHead(req.url === "/down" ? 503 : 200).end());
+  server = createServer((req, res) => void res.writeHead(req.url === "/down" ? 503 : req.url === "/gone" ? 404 : 200).end());
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -37,6 +37,7 @@ describe("http.client.request.duration", () => {
     const outbound = createOutbound({ targets: { peer: { url } }, settings: { default: noRetries, openfga: noRetries, permissions: noRetries, edgeAuth: noRetries }, report: () => {} });
     try {
       await outbound.request("peer", { method: "GET", path: "/ok", remainingMs: 1500 });
+      await outbound.request("peer", { method: "GET", path: "/gone", remainingMs: 1500 });
       await expect(outbound.request("peer", { method: "GET", path: "/down", remainingMs: 1500 })).rejects.toThrow();
       await expect(outbound.request("nobody", { method: "GET", path: "/", remainingMs: 1500 })).rejects.toThrow(/unknown outbound target/);
     } finally {
@@ -46,6 +47,7 @@ describe("http.client.request.duration", () => {
     const mine = records.filter((r) => r.name === CLIENT_REQUEST_DURATION);
     expect(mine.map((r) => r.attributes)).toEqual([
       { "http.request.method": "GET", "server.address": "peer", "http.response.status_code": 200 },
+      { "http.request.method": "GET", "server.address": "peer", "http.response.status_code": 404, "error.type": "404" },
       { "http.request.method": "GET", "server.address": "peer", "http.response.status_code": 503, "error.type": "UpstreamError" },
       { "http.request.method": "GET", "server.address": "nobody", "error.type": "Error" },
     ]);
