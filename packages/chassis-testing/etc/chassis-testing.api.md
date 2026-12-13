@@ -236,6 +236,7 @@ export interface ConformanceOptions {
 // @public
 export interface ConformanceRoute {
     auth?: "internal" | "none-internal";
+    claims?: Partial<MintClaims>;
     // (undocumented)
     method: string;
     // (undocumented)

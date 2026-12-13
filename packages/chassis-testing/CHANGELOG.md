@@ -1,5 +1,11 @@
 # @outer-pale/chassis-testing
 
+## 0.12.0
+
+### Minor Changes
+
+- `conformance()` routes take `claims`: every token the checks send to that route carries them, so a `callers: "service"` route (such as `permissions`' grant routes) runs the identity, problem and deadline checks with a service caller's token instead of being refused as a person's (skeleton review M5).
+
 ## 0.11.0
 
 ### Minor Changes
