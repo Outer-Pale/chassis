@@ -43,6 +43,7 @@ describe("database unavailable (L26)", () => {
     ["a connection exception (08006)", withCode("08006")],
     ["too many connections (53300)", withCode("53300")],
     ["a dropped connection", new Error("Connection terminated unexpectedly")],
+    ["a client whose connection failed", new Error("Client has encountered a connection error and is not queryable")],
     ["no pooled connection in time", new Error("timeout exceeded when trying to connect")],
     ["every address refused", new AggregateError([withCode("ECONNREFUSED"), withCode("ECONNREFUSED")])],
   ])("%s answers 503 retryable with one warning and no exception report", async (_name, error) => {
@@ -57,6 +58,7 @@ describe("database unavailable (L26)", () => {
     ["a plain error", new Error("boom")],
     ["another SQLSTATE (23505)", withCode("23505")],
     ["a statement timeout (57014)", withCode("57014")],
+    ["a protocol violation (08P01), such as too many parameters", withCode("08P01")],
   ])("%s is still a 500 with one exception report", async (_name, error) => {
     const { status, body, lines } = await call(error);
     expect(status).toBe(500);

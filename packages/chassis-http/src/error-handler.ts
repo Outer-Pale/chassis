@@ -39,10 +39,16 @@ const CODES: Readonly<Record<number, string>> = {
 
 /** Network failures reaching the database. */
 const NET_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH"]);
-/** SQLSTATEs for a database that is going away or not taking connections: class 08, shutdowns, too many connections. */
-const SQLSTATE_UNAVAILABLE = /^(08...|57P0[123]|53300)$/;
-/** node-postgres errors with no code: a dropped connection, and no pooled connection within the connect timeout. */
-const PG_MESSAGES = ["Connection terminated", "timeout exceeded when trying to connect"];
+/**
+ * SQLSTATEs for a database that is going away or not taking connections: the connection exceptions of class 08 (not
+ * 08P01, a protocol violation, which a query with too many parameters causes), shutdowns, too many connections.
+ */
+const SQLSTATE_UNAVAILABLE = /^(0800[01346]|57P0[123]|53300)$/;
+/**
+ * node-postgres errors with no code: a dropped connection, a client whose connection already failed (a backend ended
+ * between two statements of a transaction), and no pooled connection within the connect timeout.
+ */
+const PG_MESSAGES = ["Connection terminated", "Client has encountered a connection error", "timeout exceeded when trying to connect"];
 
 /**
  * Whether an error means the database cannot be reached right now (L26, S5 "Postgres down"). Such a request answers
