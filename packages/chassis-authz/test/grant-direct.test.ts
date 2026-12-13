@@ -191,6 +191,15 @@ describe("trx.grant (no database)", () => {
     expect(stubs.calls.find((c) => c.path === "/v1/grants")?.headers["x-chassis-correlation-id"]).toBe("op-share");
   });
 
+  it("M18: a correlation id the receiver would refuse is not sent, and the direct grant still goes", async () => {
+    const tx = fakeTx([[created, createdEntry]]);
+    await attach(tx, request({ correlationId: "urn:foreign/op" })).grant(created, { relation: "owner" });
+    await tx.commit();
+    const grant = stubs.calls.find((c) => c.path === "/v1/grants");
+    expect(grant?.body).toEqual({ ...BODY, onBehalfOf: SUB });
+    expect(grant?.headers["x-chassis-correlation-id"]).toBeUndefined();
+  });
+
   it("grant-foreign-result-refused: a result from another transaction throws and writes no command", async () => {
     const tx = fakeTx([[created, createdEntry]]);
     const foreign: ChangeResult = { version: 1, row: { id: "e2" } };

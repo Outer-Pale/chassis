@@ -88,6 +88,10 @@ export interface DirectGrantDeps {
   readonly now?: () => number;
 }
 
+/** The receiver's rule for `x-chassis-correlation-id` (chassis-http verify.ts). A record from outside the chassis may carry another. */
+const CORRELATION = /^[A-Za-z0-9._-]{1,128}$/;
+const sendable = (id: string): string | undefined => (CORRELATION.test(id) ? id : undefined);
+
 /**
  * The direct `POST /v1/grants` after commit. Waits at most `min(2 s, remaining budget - 50 ms)`; every failure (no
  * budget, token refused, breaker open, non-2xx, timeout) is caught and logged once with {@link GRANT_DIRECT_FAILED}, the
@@ -184,7 +188,7 @@ export function grantExtension(options: GrantExtensionOptions): TxExtension {
         options.markWrite(ctx);
         const tokens = options.tokens;
         (trx as unknown as { afterCommit(f: () => Promise<void>): void }).afterCommit(() =>
-          directGrant({ outbound: options.outbound, tokens, logger: log(), ...(options.now === undefined ? {} : { now: options.now }) }, ctx, body, columns.ce_correlationid),
+          directGrant({ outbound: options.outbound, tokens, logger: log(), ...(options.now === undefined ? {} : { now: options.now }) }, ctx, body, sendable(columns.ce_correlationid)),
         );
       };
       return { grant };
