@@ -395,6 +395,8 @@ describe("consumer checks", () => {
     expect(senderCheck("ev.a.b", e("a.b.created.v1", "z"))).toEqual({ ok: false, code: EVENT_CODES.senderMismatch });
     expect(senderCheck("audit.a", e("a.audit.x.v1", "a"))).toEqual({ ok: true });
     expect(senderCheck("audit.a", e("a.b.created.v1", "a"))).toEqual({ ok: false, code: EVENT_CODES.typeMismatch });
+    // M37 (S03): an audit type naming another service is refused on this service's audit topic.
+    expect(senderCheck("audit.a", e("b.audit.x.v1", "a"))).toEqual({ ok: false, code: EVENT_CODES.typeMismatch });
     expect(senderCheck("cmd.sink", e("sink.rec.v1", "sample"), index)).toEqual({ ok: true });
     expect(senderCheck("cmd.sink", e("sink.rec.v1", "zed"), index)).toEqual({ ok: false, code: EVENT_CODES.undeclaredCommandSender });
     expect(senderCheck("cmd.sink", e("sink.rec.v1", "zed"))).toEqual({ ok: false, code: EVENT_CODES.undeclaredCommandSender });

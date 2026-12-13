@@ -79,6 +79,14 @@ describe("check: rules", () => {
     expect(r.fake.requests()).toHaveLength(2);
   });
 
+  it("memo per relation (M37, S04): a yes for can_read is not reused for can_delete on the same object", async () => {
+    const r = await make({ tuples: [["user:P", "can_read", "sample_example:1"]] });
+    const req = request();
+    expect(await r.authz.can(req, "can_read", obj("1"))).toBe(true);
+    expect(await r.authz.can(req, "can_delete", obj("1"))).toBe(false);
+    expect(r.fake.requests()).toHaveLength(2);
+  });
+
   it("fail-closed-503: a 503, a hang and a malformed body are each a 503 that is retryable", async () => {
     const r = await make();
     for (const kind of ["503", "malformed"] as const) {
