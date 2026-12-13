@@ -81,7 +81,10 @@ describe("http.server.request.duration (06-01)", () => {
 
   it("records a request the client gave up on, with error.type aborted and no status", async () => {
     recorded.length = 0;
-    const slow: RouteDeclaration = { ...widget, handler: async () => (await new Promise((r) => setTimeout(r, 300)), { ok: true }) };
+    // The client gives up 50 ms after the handler starts, so the server has held the request at least that long.
+    let started!: () => void;
+    const handling = new Promise<void>((resolve) => (started = resolve));
+    const slow: RouteDeclaration = { ...widget, handler: async () => (started(), await new Promise((r) => setTimeout(r, 300)), { ok: true }) };
     const app = await http({ routes: [slow], logger: createChassisLogger({ service: "t", write: () => undefined }), auth, lifecycle: createLifecycle() });
     await app.listen({ port: 0, host: "127.0.0.1" });
     try {
@@ -90,7 +93,7 @@ describe("http.server.request.duration (06-01)", () => {
         const req = httpRequest({ host: "127.0.0.1", port, path: "/v1/widgets/42", headers: authed });
         req.on("error", () => resolve());
         req.end();
-        setTimeout(() => req.destroy(), 50);
+        void handling.then(() => setTimeout(() => req.destroy(), 50));
       });
       await new Promise((r) => setTimeout(r, 400));
     } finally {
