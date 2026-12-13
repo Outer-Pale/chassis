@@ -1,5 +1,11 @@
 # @outer-pale/chassis-testing
 
+## 0.6.0
+
+### Minor Changes
+
+- TN-1 (`checkTenantFirstAndRls`) now fails a view in `public` without `security_invoker`, any materialized view, a permissive policy on a tenant table that lacks the tenant comparison, and a `security definer` function in `public`: each reads a tenant table round its policy (M6). A policy expression must be exactly the tenant comparison (`... or true` beside it fails), partitions are checked like any table, and `security_invoker` is read in every spelling Postgres accepts. A service with one of these fails its conformance suite until it is fixed.
+
 ## 0.5.1
 
 No changes in this release.

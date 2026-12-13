@@ -28,8 +28,11 @@ export const CHASSIS_GLOBAL_TABLES: readonly string[] = [
 /** The tables node-pg-migrate creates in its own shape (design checkpoint 4.3); they are global by name. */
 const TRACKING_TABLES: readonly string[] = ["chassis_migrations", "pgmigrations"];
 
-/** The `current_setting` comparison a tenant policy must have, as `pg_get_expr` prints it. */
-const TENANT_POLICY = /tenant_id\s*=\s*\(?current_setting\('chassis\.tenant_id'(::text)?\)/;
+/**
+ * The `current_setting` comparison a tenant policy expression must be, as `pg_get_expr` prints it: the whole
+ * expression, so `... or true` cannot ride along (M6).
+ */
+const TENANT_POLICY = /^\(*\s*tenant_id\s*=\s*\(?current_setting\('chassis\.tenant_id'(::text)?\)\)?\s*\)*$/;
 
 const CREATE_TABLE = /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?public"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?/gi;
 
@@ -67,7 +70,9 @@ export interface TenantFirstOptions {
 /**
  * TN-1. Every table in `public` that is not global has `tenant_id text not null` leading its primary key and every
  * unique key, row-level security on, and a policy `tenant_id = current_setting('chassis.tenant_id')`; and the tables the
- * migration files mark `-- chassis:global`, with the two tracking tables, equal the committed list. Returns the failures.
+ * migration files mark `-- chassis:global`, with the two tracking tables, equal the committed list. Nothing reads a tenant
+ * table round its policy (M6): every permissive policy on it has the tenant comparison, every view in `public` has
+ * `security_invoker`, and there is no materialized view and no `security definer` function there. Returns the failures.
  * `admin` connects as a role that can read the catalog (any role can).
  */
 export async function checkTenantFirstAndRls(admin: ConformanceConnection, options: TenantFirstOptions): Promise<string[]> {
@@ -88,7 +93,7 @@ export async function checkTenantFirstAndRls(admin: ConformanceConnection, optio
               (select format_type(a.atttypid, a.atttypmod) from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped) as tenant_type,
               (select a.attnotnull from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped) as tenant_notnull
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relispartition
+        where n.nspname = 'public' and c.relkind in ('r', 'p')
         order by c.relname`,
     );
     const keys = await client.query<{ relname: string; indisprimary: boolean; first_col: string | null }>(
@@ -97,8 +102,8 @@ export async function checkTenantFirstAndRls(admin: ConformanceConnection, optio
          from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind in ('r', 'p') and (i.indisprimary or i.indisunique)`,
     );
-    const policies = await client.query<{ relname: string; qual: string | null; with_check: string | null }>(
-      `select c.relname, pg_get_expr(p.polqual, p.polrelid) as qual, pg_get_expr(p.polwithcheck, p.polrelid) as with_check
+    const policies = await client.query<{ relname: string; polname: string; permissive: boolean; qual: string | null; with_check: string | null }>(
+      `select c.relname, p.polname, p.polpermissive as permissive, pg_get_expr(p.polqual, p.polrelid) as qual, pg_get_expr(p.polwithcheck, p.polrelid) as with_check
          from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public'`,
     );
@@ -114,9 +119,33 @@ export async function checkTenantFirstAndRls(admin: ConformanceConnection, optio
         if (k.first_col !== "tenant_id") failures.push(`table ${name}: tenant_id must lead every ${k.indisprimary ? "primary" : "unique"} key (leads with ${k.first_col ?? "an expression"})`);
       }
       if (!t.relrowsecurity) failures.push(`table ${name}: RLS is not enabled`);
-      const ok = policies.rows.some((p) => p.relname === name && p.qual !== null && TENANT_POLICY.test(p.qual) && p.with_check !== null && TENANT_POLICY.test(p.with_check));
+      const permissive = policies.rows.filter((p) => p.relname === name && p.permissive);
+      const ok = permissive.some((p) => p.qual !== null && TENANT_POLICY.test(p.qual) && p.with_check !== null && TENANT_POLICY.test(p.with_check));
       if (!ok) failures.push(`table ${name}: no RLS policy with tenant_id = current_setting('chassis.tenant_id') in both its using and with check`);
+      // Permissive policies are OR-ed, so one without the comparison opens the table to every tenant.
+      for (const p of permissive) {
+        const exprs = [p.qual, p.with_check].filter((e): e is string => e !== null);
+        if (!exprs.every((e) => TENANT_POLICY.test(e))) failures.push(`table ${name}: permissive policy ${p.polname} lacks tenant_id = current_setting('chassis.tenant_id'), so it widens the tenant policy`);
+      }
     }
+    const views = await client.query<{ relname: string; relkind: string; invoker: boolean }>(
+      `select c.relname, c.relkind,
+              exists (select 1 from pg_options_to_table(c.reloptions) o
+                       where o.option_name = 'security_invoker' and lower(o.option_value) in ('true', 'on', '1', 'yes', 't', 'y')) as invoker
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind in ('v', 'm') order by c.relname`,
+    );
+    for (const v of views.rows) {
+      if (v.relkind === "m") failures.push(`materialized view ${v.relname}: it has no row-level security, so it shows every tenant's rows`);
+      else if (!v.invoker) failures.push(`view ${v.relname}: reads as its owner, round the tenant policy; create it with (security_invoker = true)`);
+    }
+    const definers = await client.query<{ proname: string }>(
+      `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.prosecdef
+          and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+        order by p.proname`,
+    );
+    for (const f of definers.rows) failures.push(`function ${f.proname}: security definer runs as its owner, round the tenant policy`);
   });
   return failures;
 }
