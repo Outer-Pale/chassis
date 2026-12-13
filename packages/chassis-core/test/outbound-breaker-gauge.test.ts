@@ -38,6 +38,8 @@ beforeAll(() => {
           removeCallback: (cb: Callback) => void g.callbacks.splice(g.callbacks.indexOf(cb), 1),
         };
       },
+      // The client also records http.client.request.duration (M25); this test reads only the gauge.
+      createHistogram: () => ({ record: () => {} }),
     }),
   };
   metrics.setGlobalMeterProvider(provider as unknown as MeterProvider);

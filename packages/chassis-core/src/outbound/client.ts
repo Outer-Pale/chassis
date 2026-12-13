@@ -1,4 +1,4 @@
-import { SpanKind, SpanStatusCode, context, isSpanContextValid, trace } from "@opentelemetry/api";
+import { SpanKind, SpanStatusCode, context, isSpanContextValid, metrics, trace } from "@opentelemetry/api";
 import { bulkhead, BulkheadRejectedError } from "cockatiel";
 import { Pool } from "undici";
 import { settingsFor } from "./config.js";
@@ -41,6 +41,12 @@ export interface Outbound {
   request(target: string, request: OutboundRequest): Promise<OutboundResponse>;
   close(): Promise<void>;
 }
+
+/** The duration of calls to other services (OpenTelemetry HTTP semantic conventions; ADR 0018). */
+export const CLIENT_REQUEST_DURATION = "http.client.request.duration";
+
+/** The semantic-conventions advice for `http.client.request.duration`, in seconds. */
+const BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10];
 
 /** Margin kept back from the budget for the caller's own work. */
 const BUDGET_MARGIN_MS = 50;
@@ -154,6 +160,11 @@ export function createOutbound(options: CreateOutboundOptions): Outbound {
   };
 
   const tracer = trace.getTracer("@outer-pale/chassis-core");
+  const duration = metrics.getMeter("@outer-pale/chassis-core").createHistogram(CLIENT_REQUEST_DURATION, {
+    description: "Duration of HTTP client requests to other services, retries included",
+    unit: "s",
+    advice: { explicitBucketBoundaries: BUCKETS },
+  });
   return {
     // One client span per call, retries included, a child of the active span. Its traceparent goes with every attempt,
     // so the target's server span joins the caller's trace (OPS-01, ADR 0016).
@@ -166,12 +177,22 @@ export function createOutbound(options: CreateOutboundOptions): Outbound {
       const sent = isSpanContextValid(sc)
         ? { ...req, headers: { ...req.headers, traceparent: `00-${sc.traceId}-${sc.spanId}-${(sc.traceFlags & 0xff).toString(16).padStart(2, "0")}` } }
         : req;
+      const started = performance.now();
+      const attributes = { "http.request.method": req.method, "server.address": name };
       try {
         const res = await context.with(trace.setSpan(context.active(), span), () => inner.request(name, sent));
         span.setAttribute("http.response.status_code", res.status);
+        duration.record((performance.now() - started) / 1000, { ...attributes, "http.response.status_code": res.status });
         return res;
       } catch (error) {
         span.setStatus({ code: SpanStatusCode.ERROR });
+        // The error class names the failure: OutboundDeadline, OutboundUnavailable (breaker or bulkhead), UpstreamError.
+        const status = (error as { status?: unknown }).status;
+        duration.record((performance.now() - started) / 1000, {
+          ...attributes,
+          "error.type": error instanceof Error ? error.name : "error",
+          ...(typeof status === "number" ? { "http.response.status_code": status } : {}),
+        });
         throw error;
       } finally {
         span.end();

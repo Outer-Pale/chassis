@@ -128,6 +128,8 @@ beforeAll(async () => {
           if (at >= 0) gaugeCallbacks.splice(at, 1);
         },
       }),
+      // The pool also reports its usage (M25); this test reads only the parked gauge.
+      createObservableUpDownCounter: () => ({ addCallback: () => {}, removeCallback: () => {} }),
     }),
   };
   metrics.setGlobalMeterProvider(provider as unknown as MeterProvider);

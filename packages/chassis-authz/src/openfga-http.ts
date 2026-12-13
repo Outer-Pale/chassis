@@ -1,3 +1,5 @@
+import { metrics } from "@opentelemetry/api";
+import type { Histogram } from "@opentelemetry/api";
 import Type from "typebox";
 import type { TSchema } from "typebox";
 import Value from "typebox/value";
@@ -88,6 +90,31 @@ export interface OpenFgaHttp {
   validate(tuple: TupleKey, remainingMs: number): Promise<void>;
 }
 
+/** How long a permission check takes at OpenFGA, in seconds (ADR 0018). */
+export const CHECK_DURATION = "chassis.authz.check.duration";
+
+const CHECK_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5];
+let checkDuration: Histogram | undefined;
+
+/** Runs one check, batch check or list call and records its duration, with `error.type` (the Problem code) when it fails. */
+async function timed<T>(operation: string, fn: () => Promise<T>): Promise<T> {
+  checkDuration ??= metrics.getMeter("@outer-pale/chassis-authz").createHistogram(CHECK_DURATION, {
+    description: "Duration of permission checks at OpenFGA",
+    unit: "s",
+    advice: { explicitBucketBoundaries: CHECK_BUCKETS },
+  });
+  const started = performance.now();
+  try {
+    const out = await fn();
+    checkDuration.record((performance.now() - started) / 1000, { "chassis.authz.operation": operation });
+    return out;
+  } catch (error) {
+    const type = error instanceof ProblemException ? error.problem.code : error instanceof Error ? error.name : "error";
+    checkDuration.record((performance.now() - started) / 1000, { "chassis.authz.operation": operation, "error.type": type });
+    throw error;
+  }
+}
+
 /**
  * OpenFGA's HTTP API through the outbound client's `openfga` target, so the breaker and bulkhead apply (D-09).
  * Every answer is checked against a TypeBox schema. Anything that is not a valid answer (breaker open, network error,
@@ -138,30 +165,36 @@ export function openFgaHttp(options: OpenFgaHttpOptions): OpenFgaHttp {
 
   return {
     async check(tuple, consistency, remainingMs) {
-      const answer = await post<{ allowed: boolean }>("check", { tuple_key: tupleKey(tuple), consistency }, CheckAnswer, remainingMs);
-      return answer.allowed === true;
+      return timed("check", async () => {
+        const answer = await post<{ allowed: boolean }>("check", { tuple_key: tupleKey(tuple), consistency }, CheckAnswer, remainingMs);
+        return answer.allowed === true;
+      });
     },
     async batchCheck(checks, consistency, remainingMs) {
-      const answer = await post<{ result: Record<string, { allowed: boolean }> }>(
-        "batch-check",
-        { checks: checks.map((c) => ({ tuple_key: tupleKey(c.tuple), correlation_id: c.id })), consistency },
-        BatchAnswer,
-        remainingMs,
-      );
-      const out = new Map<string, boolean>();
-      for (const c of checks) {
-        const item = answer.result[c.id];
-        if (item === undefined) throw cannot("the permission check could not be made (OpenFGA answered fewer checks than sent)");
-        out.set(c.id, item.allowed === true);
-      }
-      return out;
+      return timed("batch-check", async () => {
+        const answer = await post<{ result: Record<string, { allowed: boolean }> }>(
+          "batch-check",
+          { checks: checks.map((c) => ({ tuple_key: tupleKey(c.tuple), correlation_id: c.id })), consistency },
+          BatchAnswer,
+          remainingMs,
+        );
+        const out = new Map<string, boolean>();
+        for (const c of checks) {
+          const item = answer.result[c.id];
+          if (item === undefined) throw cannot("the permission check could not be made (OpenFGA answered fewer checks than sent)");
+          out.set(c.id, item.allowed === true);
+        }
+        return out;
+      });
     },
     async listObjects(user, relation, type, consistency, remainingMs) {
-      const answer = await post<{ objects: string[] }>("list-objects", { user, relation, type, consistency }, ListAnswer, remainingMs);
-      if (!answer.objects.every((o) => o.startsWith(`${type}:`))) {
-        throw cannot("the permission check could not be made (OpenFGA listed an object of another type)");
-      }
-      return answer.objects;
+      return timed("list-objects", async () => {
+        const answer = await post<{ objects: string[] }>("list-objects", { user, relation, type, consistency }, ListAnswer, remainingMs);
+        if (!answer.objects.every((o) => o.startsWith(`${type}:`))) {
+          throw cannot("the permission check could not be made (OpenFGA listed an object of another type)");
+        }
+        return answer.objects;
+      });
     },
     async write(change, remainingMs) {
       const body: Record<string, unknown> = {};

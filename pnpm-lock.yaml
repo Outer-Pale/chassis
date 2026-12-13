@@ -379,6 +379,9 @@ importers:
 
   packages/chassis-db:
     dependencies:
+      '@opentelemetry/api':
+        specifier: 'catalog:'
+        version: 1.10.0
       '@outer-pale/chassis-core':
         specifier: workspace:*
         version: link:../chassis-core
