@@ -33,8 +33,8 @@ jobs:
       packages: read
     env:
       COPIER_VERSION: 9.19.1
-      # The chassis packages the scratch workspace installs: the current release, so the template is tested on what it uses (0.3.0: authz.requireStored).
-      CHASSIS_VERSION: 0.3.0
+      # The chassis packages the scratch workspace installs: the current release, so the template is tested on what it uses (bump it with every release; review L34).
+      CHASSIS_VERSION: 0.6.0
       NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # The ref the schema revision gate compares against. The scratch workspace commits its contract once (below), so HEAD is the base here;
       # a real service's CI sets the branch the change merges into (for example origin/main).
@@ -313,7 +313,7 @@ jobs:
       packages: read
     env:
       COPIER_VERSION: 9.19.1
-      CHASSIS_VERSION: 0.3.0
+      CHASSIS_VERSION: 0.6.0
       NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     services:
       postgres:

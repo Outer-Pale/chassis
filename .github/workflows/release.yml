@@ -124,14 +124,14 @@ jobs:
             if [ "$TAMPER" = "true" ]; then
               printf 'x' >> "$work/$file"
               echo "test only: one byte appended to $spec"
-              if gh attestation verify "$work/$file" --repo Outer-Pale/chassis; then
+              if gh attestation verify "$work/$file" --repo Outer-Pale/chassis --signer-workflow Outer-Pale/chassis/.github/workflows/publish.yml --source-ref refs/heads/main; then
                 echo "::error::a changed tarball passed attestation verification"
                 exit 1
               fi
               echo "the changed tarball was refused by gh attestation verify, as it must be"
               exit 0
             fi
-            gh attestation verify "$work/$file" --repo Outer-Pale/chassis
+            gh attestation verify "$work/$file" --repo Outer-Pale/chassis --signer-workflow Outer-Pale/chassis/.github/workflows/publish.yml --source-ref refs/heads/main
             echo "verified $spec"
           done <<< "$specs"
 
