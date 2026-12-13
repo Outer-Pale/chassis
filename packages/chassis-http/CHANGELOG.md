@@ -1,5 +1,16 @@
 # @outer-pale/chassis-http
 
+## 0.9.0
+
+### Minor Changes
+
+- A request that fails because the database cannot be reached (a refused or dropped connection, Postgres shutting down or starting, too many connections, no pooled connection in time) answers 503 `unavailable` with `retryable: true` and one warning line, instead of a 500 with an exception report until `/readyz` fails (OP-394, review 06-10, L26). The `POST /v1/grants` body schema is closed (`additionalProperties: false`), as the revoke body already was, and both say which fields `permissions` does not read (review 04-17, L20).
+
+### Patch Changes
+
+- @outer-pale/chassis-core@0.9.0
+  - @outer-pale/chassis-db@0.9.0
+
 ## 0.8.0
 
 ### Patch Changes

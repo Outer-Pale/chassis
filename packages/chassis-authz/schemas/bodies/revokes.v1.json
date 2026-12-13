@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "POST /v1/revokes body",
-  "description": "The body chassis-authz sends to permissions' POST /v1/revokes before the request's transaction opens, with a service-context token (D-14, D-16). `version` is the row's stored version plus one, never taken from If-Match; `key` is sha256 of the canonical JSON of the request's Idempotency-Key, the object, the relation and the subject, so a retried request sends an identical revoke. `onBehalfOf` (the person, a UUID) is read and removed by chassis-http before the body is validated on a route that declares acceptsOnBehalfOf (05-07).",
+  "description": "The body chassis-authz sends to permissions' POST /v1/revokes before the request's transaction opens, with a service-context token (D-14, D-16). `version` is the row's stored version plus one, never taken from If-Match; `key` is sha256 of the canonical JSON of the request's Idempotency-Key, the object, the relation and the subject, so a retried request sends an identical revoke. permissions recognises a repeat by `version` and does not read `key`. `onBehalfOf` (the person, a UUID) is read and removed by chassis-http before the body is validated on a route that declares acceptsOnBehalfOf (05-07).",
   "type": "object",
   "required": ["object", "relation", "user", "version", "key"],
   "properties": {

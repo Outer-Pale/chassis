@@ -7,7 +7,8 @@ import { createChassisLogger, createLifecycle } from "@outer-pale/chassis-core";
 import { createDb, migrate } from "@outer-pale/chassis-db";
 import { startTestPostgres, type TestPostgres } from "@outer-pale/chassis-testing";
 import { http } from "@outer-pale/chassis-http";
-import { auth } from "./helpers.js";
+import Type from "typebox";
+import { auth, authed } from "./helpers.js";
 
 // S5 "Postgres down" (checkpoint-scenarios S5; ADR 0028; 06-04, OUT-332): a service reports not ready while Postgres
 // is stopped, and is ready again by itself once Postgres returns, with the same process and pool.
@@ -57,7 +58,17 @@ describe("Postgres restart (S5 Postgres down, RES-02)", () => {
       lifecycle,
       migrations: { serviceDir },
     });
-    const app = await http({ routes: [], logger: createChassisLogger({ service: "t", write: () => undefined }), auth, lifecycle });
+    // A route that reads the database: while Postgres is stopped it answers 503 retryable, not 500 (L26).
+    const read = {
+      method: "GET" as const,
+      path: "/v1/things",
+      auth: "internal" as const,
+      callers: "person" as const,
+      idempotent: "optional" as const,
+      schema: { response: { 200: Type.Object({ ok: Type.Boolean() }) } },
+      handler: async (request: object) => recovering.tx(request as never, async (trx) => (await trx.selectNoFrom((eb) => eb.val(1).as("n")).executeTakeFirstOrThrow(), { ok: true })),
+    };
+    const app = await http({ routes: [read], logger: createChassisLogger({ service: "t", write: () => undefined }), auth, lifecycle });
     lifecycle.markReady();
     const readyz = async () => (await app.inject({ method: "GET", url: "/readyz" })).statusCode;
     try {
@@ -68,6 +79,9 @@ describe("Postgres restart (S5 Postgres down, RES-02)", () => {
         const started = Date.now();
         expect(await readyz()).toBe(503);
         expect(Date.now() - started).toBeLessThan(3000);
+        const down = await app.inject({ method: "GET", url: "/v1/things", headers: authed });
+        expect(down.statusCode).toBe(503);
+        expect(down.json()).toMatchObject({ code: "unavailable", retryable: true });
       } finally {
         docker("start", containerId);
       }
