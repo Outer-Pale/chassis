@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # publish.yml calls this workflow and publishes only after it passes (review M30).
+  workflow_call:
 
 permissions:
   contents: read

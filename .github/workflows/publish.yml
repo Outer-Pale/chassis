@@ -17,7 +17,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The same checks as ci.yml, on this commit: nothing is published before they pass (review M30).
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   publish:
+    needs: ci
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -104,12 +109,12 @@ jobs:
             got=$(npm view "$spec" version --registry="$reg") || { echo "FAIL $spec: npm view"; fail=1; continue; }
             [ "$got" = "$version" ] || { echo "FAIL $spec: registry says '$got'"; fail=1; continue; }
             file=$(npm pack "$spec" --registry="$reg" --pack-destination "$work" --json | jq -r '.[0].filename')
-            if ! gh attestation verify "$work/$file" --repo Outer-Pale/chassis; then
+            if ! gh attestation verify "$work/$file" --repo Outer-Pale/chassis --signer-workflow Outer-Pale/chassis/.github/workflows/publish.yml --source-ref refs/heads/main; then
               echo "FAIL $spec: attestation does not verify"; fail=1; continue
             fi
             cp "$work/$file" "$work/changed-$file"
             printf 'x' >> "$work/changed-$file"
-            if gh attestation verify "$work/changed-$file" --repo Outer-Pale/chassis; then
+            if gh attestation verify "$work/changed-$file" --repo Outer-Pale/chassis --signer-workflow Outer-Pale/chassis/.github/workflows/publish.yml --source-ref refs/heads/main; then
               echo "FAIL $spec: a changed tarball still verifies"; fail=1; continue
             fi
             echo "published-check $spec ok"
