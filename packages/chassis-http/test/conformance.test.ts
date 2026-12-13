@@ -34,6 +34,31 @@ describe("the conformance suite is complete", () => {
   });
 });
 
+// A permissions style service: its one route takes service tokens only (callers: "service"), so the route's valid
+// token carries a service caller's claims, and every check runs against it (skeleton review M5).
+const serviceOnlyRoute: RouteDeclaration = {
+  method: "POST",
+  path: "/v1/grants",
+  auth: "internal",
+  callers: "service",
+  idempotent: "optional",
+  schema: { body: Type.Object({ object: Type.String() }), response: { 200: Type.Object({ ok: Type.Boolean() }) } },
+  handler: () => ({ ok: true }),
+};
+conformance(
+  {
+    name: "service-only",
+    build: (jwks) =>
+      http({
+        routes: [serviceOnlyRoute],
+        logger: createChassisLogger({ service: "service-only", write: () => undefined }),
+        auth: { audience: "service-only", issuer: TEST_ISSUER, jwksUrl: jwks.url },
+        lifecycle: createLifecycle(),
+      }),
+  },
+  { routes: [{ method: "POST", url: "/v1/grants", payload: { object: "x" }, claims: { sub: "svc:sample", client_id: "svc:sample" } }] },
+);
+
 // An edge-auth style service: every route is none-internal, so every token check is skipped, with the reason in its name.
 conformance(
   {

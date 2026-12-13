@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it as vitestIt } from "vitest";
 import { startTestJwks, type TestJwks } from "./jwks.js";
-import { mintInternalToken } from "./minter.js";
+import { mintInternalToken, type MintClaims } from "./minter.js";
 import { startTestPostgres, type TestPostgres } from "./postgres.js";
 import {
   checkAnotherTenantRowIs404,
@@ -66,6 +66,11 @@ export interface ConformanceRoute {
   payload?: unknown;
   /** `none-internal` marks a route of edge-auth that takes no token; its token checks are skipped with a stated reason. */
   auth?: "internal" | "none-internal";
+  /**
+   * Claims every token the checks send to this route carries, over the test defaults: for a `callers: "service"` route,
+   * a service caller's `sub` and `client_id` (`svc:<name>`), so its valid token is not refused as a person's.
+   */
+  claims?: Partial<MintClaims>;
 }
 
 /**
@@ -158,7 +163,7 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
     if (app === undefined) throw new Error("conformance: the service was not built");
     return app;
   };
-  const valid = () => mintInternalToken({ aud: audience }, { jwks: theJwks() });
+  const valid = (route: ConformanceRoute) => mintInternalToken({ aud: audience, ...route.claims }, { jwks: theJwks() });
 
   describe(`conformance: ${service.name}`, () => {
     beforeAll(async () => {
@@ -188,8 +193,8 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
 
     it("identity: forged header ignored", async () => {
       const forged = { "x-user-id": "forged-user", "x-tenant-id": "forged-tenant", "x-forwarded-user": "forged-user" };
-      const token = await valid();
       for (const route of routes) {
+        const token = await valid(route);
         // Identity headers alone never authenticate.
         expect((await call(route, forged)).statusCode, `${route.method} ${route.url} without a token`).toBe(401);
         // With a valid token the forged headers change nothing.
@@ -201,18 +206,24 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
     });
 
     it("identity: ID token refused", async () => {
-      const token = await mintInternalToken({ aud: audience }, { jwks: theJwks(), typ: "JWT" });
-      for (const route of routes) expect((await call(route, { [TOKEN_HEADER]: token })).statusCode).toBe(401);
+      for (const route of routes) {
+        const token = await mintInternalToken({ aud: audience, ...route.claims }, { jwks: theJwks(), typ: "JWT" });
+        expect((await call(route, { [TOKEN_HEADER]: token })).statusCode).toBe(401);
+      }
     });
 
     it("identity: wrong aud refused", async () => {
-      const token = await mintInternalToken({}, { jwks: theJwks(), aud: `not-${audience}` });
-      for (const route of routes) expect((await call(route, { [TOKEN_HEADER]: token })).statusCode).toBe(401);
+      for (const route of routes) {
+        const token = await mintInternalToken({ ...route.claims }, { jwks: theJwks(), aud: `not-${audience}` });
+        expect((await call(route, { [TOKEN_HEADER]: token })).statusCode).toBe(401);
+      }
     });
 
     it("identity: HS256 refused", async () => {
-      const token = await mintInternalToken({ aud: audience }, { jwks: theJwks(), alg: "HS256" });
-      for (const route of routes) expect((await call(route, { [TOKEN_HEADER]: token })).statusCode).toBe(401);
+      for (const route of routes) {
+        const token = await mintInternalToken({ aud: audience, ...route.claims }, { jwks: theJwks(), alg: "HS256" });
+        expect((await call(route, { [TOKEN_HEADER]: token })).statusCode).toBe(401);
+      }
     });
 
     it("problem: shape", async () => {
@@ -238,9 +249,8 @@ export function conformance(service: ConformanceService, options: ConformanceOpt
     });
 
     it("deadline: 504", async () => {
-      const token = await valid();
       for (const route of routes) {
-        const res = await call(route, { [TOKEN_HEADER]: token, "x-chassis-budget-ms": "0" });
+        const res = await call(route, { [TOKEN_HEADER]: await valid(route), "x-chassis-budget-ms": "0" });
         expect(res.statusCode, `${route.method} ${route.url}`).toBe(504);
         expect(JSON.parse(res.body)).toMatchObject({ code: "deadline-exceeded", status: 504 });
       }
