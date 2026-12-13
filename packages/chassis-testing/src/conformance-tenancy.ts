@@ -28,8 +28,11 @@ export const CHASSIS_GLOBAL_TABLES: readonly string[] = [
 /** The tables node-pg-migrate creates in its own shape (design checkpoint 4.3); they are global by name. */
 const TRACKING_TABLES: readonly string[] = ["chassis_migrations", "pgmigrations"];
 
-/** The `current_setting` comparison a tenant policy must have, as `pg_get_expr` prints it. */
-const TENANT_POLICY = /tenant_id\s*=\s*\(?current_setting\('chassis\.tenant_id'(::text)?\)/;
+/**
+ * The `current_setting` comparison a tenant policy expression must be, as `pg_get_expr` prints it: the whole
+ * expression, so `... or true` cannot ride along (M6).
+ */
+const TENANT_POLICY = /^\(*\s*tenant_id\s*=\s*\(?current_setting\('chassis\.tenant_id'(::text)?\)\)?\s*\)*$/;
 
 const CREATE_TABLE = /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?public"?\.)?"?([A-Za-z_][A-Za-z0-9_]*)"?/gi;
 
@@ -90,7 +93,7 @@ export async function checkTenantFirstAndRls(admin: ConformanceConnection, optio
               (select format_type(a.atttypid, a.atttypmod) from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped) as tenant_type,
               (select a.attnotnull from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped) as tenant_notnull
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relispartition
+        where n.nspname = 'public' and c.relkind in ('r', 'p')
         order by c.relname`,
     );
     const keys = await client.query<{ relname: string; indisprimary: boolean; first_col: string | null }>(
@@ -126,7 +129,9 @@ export async function checkTenantFirstAndRls(admin: ConformanceConnection, optio
       }
     }
     const views = await client.query<{ relname: string; relkind: string; invoker: boolean }>(
-      `select c.relname, c.relkind, coalesce(c.reloptions @> array['security_invoker=true'] or c.reloptions @> array['security_invoker=on'], false) as invoker
+      `select c.relname, c.relkind,
+              exists (select 1 from pg_options_to_table(c.reloptions) o
+                       where o.option_name = 'security_invoker' and lower(o.option_value) in ('true', 'on', '1', 'yes', 't', 'y')) as invoker
          from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind in ('v', 'm') order by c.relname`,
     );

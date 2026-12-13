@@ -29,7 +29,7 @@ const chassisMigrationsDir = fileURLToPath(new URL("../../chassis-db/migrations"
 const settings = (pg: TestPostgres) => ({ host: pg.host, port: pg.port, poolMax: 2, connectTimeoutMs: 5000, idleInTransactionTimeoutMs: 20000, defaultStatementTimeoutMs: 10000 });
 
 /** One database per fixture, named `fx-<fixture>`, all in one container. */
-const FIXTURES = ["good", "no-rls", "tenant-second", "unique-no-tenant", "int-tenant", "extra-global", "owner-view", "invoker-view", "extra-policy", "definer-fn"] as const;
+const FIXTURES = ["good", "no-rls", "tenant-second", "unique-no-tenant", "int-tenant", "extra-global", "owner-view", "invoker-view", "extra-policy", "definer-fn", "or-policy", "partition"] as const;
 const svc = (name: string): string => `fx-${name}`;
 
 let pg: TestPostgres;
@@ -108,6 +108,17 @@ describe("tenancy: tenant first and RLS on (TN-1)", () => {
   it("M6: fails a second permissive policy without the tenant comparison, and lets a restrictive one pass", async () => {
     const failures = await checkTenantFirstAndRls(conn("extra-policy", "owner"), tenancyOptions("extra-policy"));
     expect(failures).toEqual([expect.stringMatching(/table examples: permissive policy everyone_reads/)]);
+  });
+
+  it("M6: fails a policy that ORs more access onto the tenant comparison", async () => {
+    const failures = await checkTenantFirstAndRls(conn("or-policy", "owner"), tenancyOptions("or-policy"));
+    expect(failures).toEqual([expect.stringMatching(/table examples: permissive policy wide_reads/)]);
+  });
+
+  it("M6: fails a partition without RLS, though its parent has it", async () => {
+    const failures = await checkTenantFirstAndRls(conn("partition", "owner"), tenancyOptions("partition"));
+    expect(failures.join("\n")).toContain("table events_log_default: RLS is not enabled");
+    expect(failures.join("\n")).not.toMatch(/table events_log:/);
   });
 
   it("M6: fails a security definer function, naming it", async () => {
