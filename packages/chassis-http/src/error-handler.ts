@@ -78,7 +78,12 @@ export function chassisErrorHandler(logger: ChassisLogger) {
       return send(request, reply, problem(CODES[status] ?? `http-${status}`, status));
     }
 
-    reportException(logger, error, { event: "chassis.http.unhandled_error", contextKind: "request", correlationId: request.id });
+    reportException(logger, error, {
+      event: "chassis.http.unhandled_error",
+      contextKind: "request",
+      tenant: request.caller?.tenant,
+      correlationId: request.correlationId ?? request.id,
+    });
     return send(request, reply, problem("internal-error", 500, { retryable: false }));
   };
 }

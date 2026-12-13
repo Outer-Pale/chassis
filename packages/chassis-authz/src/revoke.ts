@@ -197,7 +197,12 @@ export function createRevoke(deps: RevokeDeps): Revoke {
       const res = await deps.outbound.request("permissions", {
         method: "POST",
         path: "/v1/revokes",
-        headers: { [INTERNAL_TOKEN_HEADER]: token, "content-type": "application/json", accept: "application/json" },
+        headers: {
+          [INTERNAL_TOKEN_HEADER]: token,
+          "content-type": "application/json",
+          accept: "application/json",
+          "x-chassis-correlation-id": columns.ce_correlationid,
+        },
         body: JSON.stringify({ ...body, ...onBehalfOf }),
         remainingMs: waitMs - (now() - started) + MARGIN_MS,
       });

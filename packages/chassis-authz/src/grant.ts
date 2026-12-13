@@ -88,12 +88,16 @@ export interface DirectGrantDeps {
   readonly now?: () => number;
 }
 
+/** The receiver's rule for `x-chassis-correlation-id` (chassis-http verify.ts). A record from outside the chassis may carry another. */
+const CORRELATION = /^[A-Za-z0-9._-]{1,128}$/;
+const sendable = (id: string): string | undefined => (CORRELATION.test(id) ? id : undefined);
+
 /**
  * The direct `POST /v1/grants` after commit. Waits at most `min(2 s, remaining budget - 50 ms)`; every failure (no
  * budget, token refused, breaker open, non-2xx, timeout) is caught and logged once with {@link GRANT_DIRECT_FAILED}, the
  * target and a reason, never the token. Resolves in every case (RESEARCH Pitfall 3).
  */
-export async function directGrant(deps: DirectGrantDeps, ctx: object, body: GrantBody): Promise<void> {
+export async function directGrant(deps: DirectGrantDeps, ctx: object, body: GrantBody, correlationId?: string): Promise<void> {
   const now = deps.now ?? Date.now;
   const fail = (reason: string): void => {
     deps.logger.warn({ code: GRANT_DIRECT_FAILED, target: "permissions", reason, object: body.object, relation: body.relation }, "direct grant failed; the cmd.permissions command carries it");
@@ -115,7 +119,13 @@ export async function directGrant(deps: DirectGrantDeps, ctx: object, body: Gran
     const res = await deps.outbound.request("permissions", {
       method: "POST",
       path: "/v1/grants",
-      headers: { [INTERNAL_TOKEN_HEADER]: token, "content-type": "application/json", accept: "application/json" },
+      headers: {
+        [INTERNAL_TOKEN_HEADER]: token,
+        "content-type": "application/json",
+        accept: "application/json",
+        // The grant's own correlation id, so permissions' record of it names the same operation (ADR 0017).
+        ...(correlationId === undefined ? {} : { "x-chassis-correlation-id": correlationId }),
+      },
       body: JSON.stringify({ ...body, ...onBehalfOf }),
       remainingMs: waitMs - (now() - started) + MARGIN_MS,
     });
@@ -178,7 +188,7 @@ export function grantExtension(options: GrantExtensionOptions): TxExtension {
         options.markWrite(ctx);
         const tokens = options.tokens;
         (trx as unknown as { afterCommit(f: () => Promise<void>): void }).afterCommit(() =>
-          directGrant({ outbound: options.outbound, tokens, logger: log(), ...(options.now === undefined ? {} : { now: options.now }) }, ctx, body),
+          directGrant({ outbound: options.outbound, tokens, logger: log(), ...(options.now === undefined ? {} : { now: options.now }) }, ctx, body, sendable(columns.ce_correlationid)),
         );
       };
       return { grant };

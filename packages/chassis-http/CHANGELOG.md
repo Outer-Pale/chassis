@@ -1,5 +1,17 @@
 # @outer-pale/chassis-http
 
+## 0.7.0
+
+### Minor Changes
+
+- Logs and traces carry the request's context (OP-392, review findings 08-08 and 08-09). Once the internal token verifies, every later request log line and the request's span carry `tenant` and `correlation_id` (the incoming `x-chassis-correlation-id`, or the request's own id). An exception report carries the request's tenant and correlation id. The outbound client starts one client span per call and sends its `traceparent`, so the target joins the caller's trace. The direct grant and revoke calls to `permissions` send the operation's correlation id, so `relationship.granted` names the same operation as the request. A correlation id the receiver would refuse (from a record made outside the chassis) is left off the direct grant.
+
+### Patch Changes
+
+- Updated dependencies
+  - @outer-pale/chassis-core@0.7.0
+  - @outer-pale/chassis-db@0.7.0
+
 ## 0.6.0
 
 ### Patch Changes
