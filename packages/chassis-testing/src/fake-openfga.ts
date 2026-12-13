@@ -25,7 +25,7 @@ export interface FakeOpenFgaOptions {
   readonly tuples?: readonly (readonly [string, string, string])[];
 }
 
-/** A fake OpenFGA over `node:http`: decides by direct tuple membership only (no rewrites), so a test passing here proves the client, not the model. */
+/** A fake OpenFGA over `node:http`: decides by direct tuple membership only (no rewrites), so a test passing here proves the client, not the model. `read` takes a full tuple key only. */
 export interface FakeOpenFga {
   readonly url: string;
   /** Add a tuple. */
@@ -98,6 +98,10 @@ export async function startFakeOpenFga(options: FakeOpenFgaOptions): Promise<Fak
         json(res, 401, { code: "unauthenticated", message: "missing or wrong key" });
         return;
       }
+      if (req.method === "GET" && path === base) {
+        json(res, 200, { id: options.storeId, name: "fake" });
+        return;
+      }
       if (req.method !== "POST" || parseError || typeof body !== "object" || body === null) {
         json(res, 400, { code: "invalid_input", message: "a JSON object body is required" });
         return;
@@ -120,6 +124,9 @@ export async function startFakeOpenFga(options: FakeOpenFgaOptions): Promise<Fak
           if (user === b.user && relation === b.relation && object.startsWith(`${type}:`)) objects.push(object);
         }
         json(res, 200, { objects });
+      } else if (path === `${base}/read`) {
+        const t = (b.tuple_key ?? {}) as TupleKey;
+        json(res, 200, { tuples: has(t) ? [{ key: { user: t.user, relation: t.relation, object: t.object } }] : [], continuation_token: "" });
       } else if (path === `${base}/write`) {
         const writes = ((b.writes as { tuple_keys?: TupleKey[] } | undefined)?.tuple_keys ?? []);
         const deletes = ((b.deletes as { tuple_keys?: TupleKey[] } | undefined)?.tuple_keys ?? []);
