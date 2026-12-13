@@ -180,6 +180,15 @@ describe("trx.grant (no database)", () => {
     await tx.commit();
     const grant = stubs.calls.find((c) => c.path === "/v1/grants");
     expect(grant?.body).toEqual({ ...BODY, onBehalfOf: SUB });
+    // M18: with no incoming correlation id the request's own id names the operation, as on the grant command.
+    expect(grant?.headers["x-chassis-correlation-id"]).toBe("req-1");
+  });
+
+  it("M18: the direct grant carries the request's correlation id", async () => {
+    const tx = fakeTx([[created, createdEntry]]);
+    await attach(tx, request({ correlationId: "op-share" })).grant(created, { relation: "owner" });
+    await tx.commit();
+    expect(stubs.calls.find((c) => c.path === "/v1/grants")?.headers["x-chassis-correlation-id"]).toBe("op-share");
   });
 
   it("grant-foreign-result-refused: a result from another transaction throws and writes no command", async () => {

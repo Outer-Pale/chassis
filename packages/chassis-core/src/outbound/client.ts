@@ -1,3 +1,4 @@
+import { SpanKind, SpanStatusCode, context, isSpanContextValid, trace } from "@opentelemetry/api";
 import { bulkhead, BulkheadRejectedError } from "cockatiel";
 import { Pool } from "undici";
 import { settingsFor } from "./config.js";
@@ -73,7 +74,7 @@ export function createOutbound(options: CreateOutboundOptions): Outbound {
     });
   }
 
-  return {
+  const inner: Outbound = {
     async request(name, req) {
       const entry = entries.get(name);
       if (entry === undefined) throw new Error(`unknown outbound target "${name}"`);
@@ -150,5 +151,32 @@ export function createOutbound(options: CreateOutboundOptions): Outbound {
       for (const e of entries.values()) e.breaker.stop();
       await Promise.all([...entries.values()].map((e) => e.pool.close()));
     },
+  };
+
+  const tracer = trace.getTracer("@outer-pale/chassis-core");
+  return {
+    // One client span per call, retries included, a child of the active span. Its traceparent goes with every attempt,
+    // so the target's server span joins the caller's trace (OPS-01, ADR 0016).
+    async request(name, req) {
+      const span = tracer.startSpan(`${req.method} ${name}`, {
+        kind: SpanKind.CLIENT,
+        attributes: { "http.request.method": req.method, "server.address": name, "url.path": req.path.split("?")[0] ?? "" },
+      });
+      const sc = span.spanContext();
+      const sent = isSpanContextValid(sc)
+        ? { ...req, headers: { ...req.headers, traceparent: `00-${sc.traceId}-${sc.spanId}-${(sc.traceFlags & 0xff).toString(16).padStart(2, "0")}` } }
+        : req;
+      try {
+        const res = await context.with(trace.setSpan(context.active(), span), () => inner.request(name, sent));
+        span.setAttribute("http.response.status_code", res.status);
+        return res;
+      } catch (error) {
+        span.setStatus({ code: SpanStatusCode.ERROR });
+        throw error;
+      } finally {
+        span.end();
+      }
+    },
+    close: () => inner.close(),
   };
 }

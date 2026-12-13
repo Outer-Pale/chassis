@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import Value from "typebox/value";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import type { Span } from "@opentelemetry/api";
 import { problem, ProblemException } from "../problem.js";
 import { InternalTokenClaims } from "./claims.js";
 
@@ -71,6 +72,9 @@ export function createInternalTokenVerifier(options: VerifierOptions): (token: s
   };
 }
 
+/** The `@fastify/otel` request decorator, when that plugin is registered. */
+type OtelRequest = FastifyRequest & { opentelemetry?: () => { span?: Span | null } };
+
 const BUDGET = /^\d{1,9}$/;
 const CORRELATION = /^[A-Za-z0-9._-]{1,128}$/;
 
@@ -81,7 +85,7 @@ const CORRELATION = /^[A-Za-z0-9._-]{1,128}$/;
 export function internalTokenHook(
   verify: (token: string) => Promise<InternalTokenClaims>,
 ): (request: FastifyRequest, reply: FastifyReply) => Promise<void> {
-  return async (request) => {
+  return async (request, reply) => {
     const token = request.headers[INTERNAL_TOKEN_HEADER];
     if (typeof token !== "string" || token === "") throw refused("no-token");
     const claims = await verify(token);
@@ -94,6 +98,12 @@ export function internalTokenHook(
     });
     const correlation = request.headers["x-chassis-correlation-id"];
     request.correlationId = typeof correlation === "string" && CORRELATION.test(correlation) ? correlation : undefined;
+    // ADR 0017 and 0021: the tenant and the correlation id on every later line and on the request's span. With no
+    // incoming correlation id the request starts one, named by its own id, as the event context does.
+    const bound = { tenant: claims.tenant, correlation_id: request.correlationId ?? request.id };
+    request.log = request.log.child(bound);
+    reply.log = request.log;
+    (request as OtelRequest).opentelemetry?.().span?.setAttributes(bound);
     const budget = request.headers["x-chassis-budget-ms"];
     request.budgetMs = typeof budget === "string" && BUDGET.test(budget) ? Number(budget) : undefined;
   };

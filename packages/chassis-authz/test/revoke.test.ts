@@ -186,11 +186,13 @@ describe("authz.revoke against Postgres", () => {
     };
     const app = await build();
     const idem = `unshare-${randomUUID()}`;
-    const res = await unshare(app, id, { "idempotency-key": idem, "if-match": '"3"' });
+    const res = await unshare(app, id, { "idempotency-key": idem, "if-match": '"3"', "x-chassis-correlation-id": "op-unshare" });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ version: 4 });
     const calls = revokeCalls();
     expect(calls).toHaveLength(1);
+    // M18: the request's correlation id goes with the revoke, so permissions' record names the same operation.
+    expect(calls[0]?.headers["x-chassis-correlation-id"]).toBe("op-unshare");
     const object = `sample_example:${id}`;
     expect(calls[0]?.body).toMatchObject({ object, relation: "can_read", user: `user:${OTHER}`, version: 4, key: revokeKey(idem, object, "can_read", `user:${OTHER}`) });
     // permissions had the revoke while the row was still at 3: the revoke went first.
