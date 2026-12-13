@@ -26,6 +26,8 @@ const BatchAnswer = Type.Object({
 });
 const ListAnswer = Type.Object({ objects: Type.Array(Type.String()) });
 const WriteAnswer = Type.Object({});
+const TupleKeyAnswer = Type.Object({ user: Type.String(), relation: Type.String(), object: Type.String() });
+const ReadAnswer = Type.Object({ tuples: Type.Array(Type.Object({ key: TupleKeyAnswer })) });
 
 const cannot = (detail: string): ProblemException =>
   new ProblemException(problem("authz-unavailable", 503, { detail, retryable: true }));
@@ -88,6 +90,8 @@ export interface OpenFgaHttp {
   ): Promise<void>;
   /** Throws 422 `relationship-invalid` when the model can never hold the tuple; writes nothing. */
   validate(tuple: TupleKey, remainingMs: number): Promise<void>;
+  /** Whether exactly this tuple is stored. A relation that holds only through the model reads false. */
+  read(tuple: TupleKey, remainingMs: number): Promise<boolean>;
 }
 
 /** How long a permission check takes at OpenFGA, in seconds (ADR 0018). */
@@ -125,7 +129,7 @@ async function timed<T>(operation: string, fn: () => Promise<T>): Promise<T> {
 export function openFgaHttp(options: OpenFgaHttpOptions): OpenFgaHttp {
   const base = `/stores/${encodeURIComponent(options.storeId)}`;
 
-  async function post<T>(path: string, body: unknown, schema: TSchema, remainingMs: number, tupleWrite = false): Promise<T> {
+  async function post<T>(path: string, body: unknown, schema: TSchema, remainingMs: number, tupleWrite = false, withModel = true): Promise<T> {
     let status: number;
     let raw: Buffer;
     try {
@@ -133,7 +137,7 @@ export function openFgaHttp(options: OpenFgaHttpOptions): OpenFgaHttp {
         method: "POST",
         path: `${base}/${path}`,
         headers: { authorization: `Bearer ${options.key}`, "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify({ ...(body as object), authorization_model_id: options.modelId }),
+        body: JSON.stringify(withModel ? { ...(body as object), authorization_model_id: options.modelId } : body),
         remainingMs,
       });
       status = res.status;
@@ -210,6 +214,12 @@ export function openFgaHttp(options: OpenFgaHttpOptions): OpenFgaHttp {
       // A check with the tuple as a contextual tuple: OpenFGA validates it exactly as a write would, and stores nothing.
       const key = tupleKey(tuple);
       await post("check", { tuple_key: key, contextual_tuples: { tuple_keys: [key] } }, CheckAnswer, remainingMs, true);
+    },
+    async read(tuple, remainingMs) {
+      // Read takes no model id. A full tuple key matches that one tuple; the filter is a guard, not paging.
+      const key = tupleKey(tuple);
+      const answer = await post<{ tuples: { key: TupleKey }[] }>("read", { tuple_key: key, page_size: 1 }, ReadAnswer, remainingMs, false, false);
+      return answer.tuples.some((t) => t.key.user === key.user && t.key.relation === key.relation && t.key.object === key.object);
     },
   };
 }

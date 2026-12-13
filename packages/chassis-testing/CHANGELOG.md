@@ -1,5 +1,11 @@
 # @outer-pale/chassis-testing
 
+## 0.11.0
+
+### Minor Changes
+
+- `readRelationship` in `@outer-pale/chassis-authz/write` asks OpenFGA whether it stores exactly one tuple (a Read, not a check, so a relation that holds only through the model reads false). `permissions` uses it to count the relationships its version store and OpenFGA disagree on (skeleton review M13, M15). The fake OpenFGA in chassis-testing answers `/read` for a full tuple key.
+
 ## 0.10.0
 
 No changes in this release.

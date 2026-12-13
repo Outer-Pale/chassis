@@ -52,3 +52,13 @@ export async function validateRelationship(deps: WriteDeps, tuple: TupleKey, rem
   const http = openFgaHttp({ outbound: deps.outbound, storeId: deps.settings.storeId, modelId: deps.settings.modelId, key: deps.key });
   await http.validate(tuple, remainingMs);
 }
+
+/**
+ * Whether OpenFGA stores exactly this tuple (skeleton review M13, M15): a read, not a check, so a relation that holds
+ * only through the model reads false. `permissions` compares it with its version store to count the relationships the
+ * two disagree on. Throws the same 503 or 504 as {@link writeRelationship} when OpenFGA cannot answer.
+ */
+export async function readRelationship(deps: WriteDeps, tuple: TupleKey, remainingMs: number = WRITE_WAIT_MS): Promise<boolean> {
+  const http = openFgaHttp({ outbound: deps.outbound, storeId: deps.settings.storeId, modelId: deps.settings.modelId, key: deps.key });
+  return http.read(tuple, remainingMs);
+}

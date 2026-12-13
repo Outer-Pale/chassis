@@ -3,7 +3,7 @@ import { createOutbound } from "@outer-pale/chassis-core";
 import type { Outbound } from "@outer-pale/chassis-core";
 import { startTestOpenFga } from "@outer-pale/chassis-testing";
 import type { TestOpenFga } from "@outer-pale/chassis-testing";
-import { validateRelationship, writeRelationship } from "../src/write.js";
+import { readRelationship, validateRelationship, writeRelationship } from "../src/write.js";
 import type { WriteDeps } from "../src/write.js";
 import { problemOf } from "./rig.js";
 
@@ -88,5 +88,43 @@ describe("relationship writes against a real OpenFGA", () => {
     const tuple = { object: "doc:3", relation: "owner", user: "user:a" };
     expect(await problemOf(validateRelationship(wrong, tuple))).toEqual({ status: 503, retryable: true, code: "authz-unavailable" });
     expect(await problemOf(writeRelationship(wrong, { op: "grant", tuple }))).toEqual({ status: 503, retryable: true, code: "authz-unavailable" });
+  });
+});
+
+describe("readRelationship against a real OpenFGA (skeleton review M13, M15)", () => {
+  it("stored-tuple: true after a grant, false after its revoke", async () => {
+    const tuple = { object: "doc:r1", relation: "owner", user: "user:a" };
+    await writeRelationship(deps, { op: "grant", tuple });
+    expect(await readRelationship(deps, tuple)).toBe(true);
+    await writeRelationship(deps, { op: "revoke", tuple });
+    expect(await readRelationship(deps, tuple)).toBe(false);
+  });
+
+  it("derived-is-not-stored: a relation that holds only through the model reads false", async () => {
+    await writeRelationship(deps, { op: "grant", tuple: { object: "doc:r2", relation: "owner", user: "user:b" } });
+    expect(await readRelationship(deps, { object: "doc:r2", relation: "can_read", user: "user:b" })).toBe(false);
+  });
+
+  it("exact-match: another subject on the same object and relation does not count", async () => {
+    await writeRelationship(deps, { op: "grant", tuple: { object: "doc:r3", relation: "viewer", user: "user:*" } });
+    expect(await readRelationship(deps, { object: "doc:r3", relation: "viewer", user: "user:c" })).toBe(false);
+    expect(await readRelationship(deps, { object: "doc:r3", relation: "viewer", user: "user:*" })).toBe(true);
+  });
+
+  it("unavailable: OpenFGA unreachable answers 503 retryable", async () => {
+    const dead = createOutbound({
+      targets: { openfga: { url: "http://127.0.0.1:9" } },
+      settings: { default: target, openfga: target, permissions: target, edgeAuth: target },
+      report: () => {},
+    });
+    try {
+      expect(await problemOf(readRelationship({ ...deps, outbound: dead }, { object: "doc:r1", relation: "owner", user: "user:a" }))).toEqual({
+        status: 503,
+        retryable: true,
+        code: "authz-unavailable",
+      });
+    } finally {
+      await dead.close();
+    }
   });
 });

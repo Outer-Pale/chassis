@@ -48,6 +48,14 @@ test("fake-list-objects: answers the objects of a type the user has the relation
   expect(((await r.json()) as { objects: string[] }).objects.sort()).toEqual(["doc:1", "doc:2"]);
 });
 
+test("fake-read: a full tuple key answers that tuple when stored, and no tuples otherwise", async () => {
+  expect(await (await post("/read", { tuple_key: tuple("user:ann") })).json()).toEqual({
+    tuples: [{ key: tuple("user:ann") }],
+    continuation_token: "",
+  });
+  expect(await (await post("/read", { tuple_key: tuple("user:bob") })).json()).toEqual({ tuples: [], continuation_token: "" });
+});
+
 test("fake-write: duplicate writes and missing deletes change the set and never error", async () => {
   const write = { writes: { tuple_keys: [tuple("user:cy")], on_duplicate: "ignore" } };
   expect((await post("/write", write)).status).toBe(200);
