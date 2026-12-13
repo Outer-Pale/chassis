@@ -21,6 +21,7 @@ const ctx = (tenant: string): TxContext => ({ caller: { tenant } });
 
 const examples = defineAggregate({ type: "example", table: "examples" });
 const bins = defineAggregate({ type: "bin", table: "bins" });
+const plains = defineAggregate({ type: "plain", table: "plains" });
 
 const table = (name: string): string =>
   `create table ${name} (tenant_id text not null, id uuid not null default uuidv7(), version bigint not null default 1, name text not null, primary key (tenant_id, id));
@@ -31,6 +32,11 @@ beforeAll(async () => {
   pg = await startTestPostgres({ services: ["sample"] });
   // Created as the owner, so the default privileges give sample_app its DML.
   await pg.admin(`set role sample_owner; ${table("examples")}; ${table("bins")}`, "sample");
+  // No row-level security: only the statements' own tenant predicate keeps a tenant to its rows (M37, S02).
+  await pg.admin(
+    "set role sample_owner; create table plains (tenant_id text not null, id uuid not null default uuidv7(), version bigint not null default 1, name text not null, primary key (tenant_id, id))",
+    "sample",
+  );
 }, 180_000);
 afterAll(async () => {
   await Promise.all(dbs.map((d) => d.destroy()));
@@ -47,6 +53,17 @@ async function rowOf(db: Db, tenant: string, id: string, agg = "examples"): Prom
   return db.tx(ctx(tenant), async (trx) => (await trx.selectFrom(agg as never).selectAll().where("id" as never, "=", id as never).executeTakeFirst()) as { version: string; name: string } | undefined);
 }
 const marker = (e: unknown): unknown => (e as Record<symbol, unknown>)[PROBLEM];
+
+describe("tenant predicate on a table without RLS (M37, S02)", () => {
+  it("trx.change and trx.delete in tenant A do not touch tenant B's row with the same id", async () => {
+    const db = open();
+    const [a, b] = [randomUUID(), randomUUID()];
+    const id = await insert(db, b, "b-row", "plains");
+    await expect(db.tx(ctx(a), (trx) => trx.change(plains, id, 1, () => ({ name: "hijacked" })))).rejects.toBeInstanceOf(NotFoundError);
+    await expect(db.tx(ctx(a), (trx) => trx.delete(plains, id, 1))).rejects.toBeInstanceOf(NotFoundError);
+    expect(await rowOf(db, b, id, "plains")).toMatchObject({ version: "1", name: "b-row" });
+  });
+});
 
 describe("trx.change (AG-1, AG-2, tracer)", () => {
   it("moves a row at version 1 to version 2 in one statement", async () => {
