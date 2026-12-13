@@ -44,3 +44,13 @@ test("indirect: destructured roles and an admin-like includes are role checks", 
   assert.deepEqual(messages.map((m) => m.line), [2, 3]);
   for (const m of messages) assert.match(m.message, /can\(\)/);
 });
+
+test("indirect: destructured pool, subpaths, template sources and upper-case set_config are refused", async () => {
+  const messages = (await lint("indirect-more.ts")).filter((m) => m.ruleId === "no-restricted-syntax");
+  assert.deepEqual(messages.map((m) => m.line), [3, 4, 5, 6]);
+  assert.match(messages[2].message, /chassis-events/);
+});
+
+test("indirect: includes() of a path or a word that only contains admin is not a role check", async () => {
+  assert.deepEqual(await lint("not-role-checks.ts"), []);
+});

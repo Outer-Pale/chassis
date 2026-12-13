@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import tseslint from "typescript-eslint";
 
 const rawDb = "query through db.tx from @outer-pale/chassis-db (E06 DB-3)";
@@ -26,13 +26,15 @@ const noImportOutsidePackage = {
     function check(source) {
       if (!root || source?.type !== "Literal" || typeof source.value !== "string" || !source.value.startsWith(".")) return;
       const target = relative(root, resolve(dirname(context.filename), source.value));
-      if (target.startsWith("..")) context.report({ node: source, message: boundary });
+      if (target === ".." || target.startsWith(`..${sep}`) || isAbsolute(target)) context.report({ node: source, message: boundary });
     }
     return {
       ImportDeclaration: (node) => check(node.source),
       ExportNamedDeclaration: (node) => check(node.source),
       ExportAllDeclaration: (node) => check(node.source),
       ImportExpression: (node) => check(node.source),
+      "CallExpression[callee.name='require']": (node) => check(node.arguments[0]),
+      TSImportEqualsDeclaration: (node) => check(node.moduleReference.expression),
     };
   },
 };
@@ -41,11 +43,13 @@ function escape(name) {
   return name.replace(/[/.]/g, "\\$&");
 }
 
-// no-restricted-imports sees static imports only; these selectors refuse import() and require() of the same names.
+// no-restricted-imports sees static imports only; these selectors refuse import() and require() of the same names and
+// their subpaths, as a string or a template with no substitution.
 function dynamicLoads(names, message) {
-  const pattern = `/^(${names.map(escape).join("|")})$/`;
+  const pattern = `/^(${names.map(escape).join("|")})(\\/.*)?$/`;
   return [
     { selector: `ImportExpression[source.value=${pattern}]`, message },
+    { selector: `ImportExpression > TemplateLiteral.source[expressions.length=0][quasis.0.value.cooked=${pattern}]`, message },
     { selector: `CallExpression[callee.name='require'][arguments.0.value=${pattern}]`, message },
   ];
 }
@@ -82,11 +86,11 @@ export function chassisConfig({ service } = {}) {
       ...dynamicLoads(["@openfga/sdk"], openfgaSdk),
       ...(writeNames.length ? dynamicLoads(writeNames, writeEntry) : []),
       {
-        selector: "MemberExpression[computed=false][property.name='pool']",
+        selector: ":matches(MemberExpression[computed=false][property.name='pool'], ObjectPattern > Property[key.name='pool'])",
         message: `db.pool is a raw database path: ${rawDb}`,
       },
       {
-        selector: ":matches(Literal[value=/set_config\\(\\s*'chassis\\.tenant_id'/], TemplateElement[value.raw=/set_config\\(\\s*'chassis\\.tenant_id'/])",
+        selector: ":matches(Literal[value=/set_config\\(\\s*'chassis\\.tenant_id'/i], TemplateElement[value.raw=/set_config\\(\\s*'chassis\\.tenant_id'/i])",
         message: `setting the tenant by hand is a raw database path: ${rawDb}`,
       },
       {
@@ -111,7 +115,7 @@ export function chassisConfig({ service } = {}) {
         message: roleCheck,
       },
       {
-        selector: "CallExpression[callee.property.name='includes'][arguments.0.value=/admin/i]",
+        selector: "CallExpression[callee.property.name='includes'][arguments.0.value=/^(realm-|super-?)?admin(istrator)?s?$/i]",
         message: roleCheck,
       },
     ],

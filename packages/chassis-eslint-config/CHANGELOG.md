@@ -4,7 +4,7 @@
 
 ### Minor Changes
 
-- The shared lint config refuses the indirect forms the static rules missed: `import()` and `require()` of `pg`, Kafka clients, `@openfga/sdk` and (outside `permissions`) the authz write entry; `db.pool`; setting `chassis.tenant_id` by hand; destructured `roles`/`groups`/`scopes`; and `includes()` of any admin-like name. A new rule, `chassis/no-import-outside-package`, refuses a relative import, export-from or `import()` that leaves the linted file's own package (ADR 0002). Lint still stops accidents, not intent: a computed key or a plain HTTP call with the shared OpenFGA key gets past it (ruling R-8's interim).
+- The shared lint config refuses the indirect forms the static rules missed: `import()` and `require()` of `pg`, Kafka clients, `@openfga/sdk` and (outside `permissions`) the authz write entry; `db.pool`; setting `chassis.tenant_id` by hand; destructured `roles`/`groups`/`scopes`; and `includes()` of an admin role name. A new rule, `chassis/no-import-outside-package`, refuses a relative import, export-from, `import()` or `require()` that leaves the linted file's own package (ADR 0002). Lint still stops accidents, not intent: a computed key or a plain HTTP call with the shared OpenFGA key gets past it (ruling R-8's interim).
 
 ## 0.9.0
 

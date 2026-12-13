@@ -28,3 +28,12 @@ test("boundaries: import, export-from and import() that leave the package are re
   );
   for (const m of messages) assert.match(m.message, /ADR 0002/);
 });
+
+test("boundaries: require() that leaves the package is refused", async () => {
+  const messages = (await lint("src/outside-require.js")).filter((m) => m.ruleId === "chassis/no-import-outside-package");
+  assert.deepEqual(messages.map((m) => m.line), [1]);
+});
+
+test("boundaries: a folder whose name starts with two dots is still inside the package", async () => {
+  assert.deepEqual(await lint("root.ts"), []);
+});
