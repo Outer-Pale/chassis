@@ -1,5 +1,11 @@
 # @outer-pale/chassis-core
 
+## 0.12.1
+
+### Patch Changes
+
+- No package code changes. The reusable `release.yml` now pulls from Docker Hub anonymously, because the GitHub runner's built-in Docker Hub login is refused since 16 Dec 2026. Services that call `release.yml` move to `@v0.12.1` to pick that up.
+
 ## 0.12.0
 
 No changes in this release.
