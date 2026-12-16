@@ -25,6 +25,12 @@ on:
 permissions:
   contents: read
 
+# The runner image ships a Docker Hub login in ~/.docker/config.json that Docker Hub refuses
+# since 16 Dec 2026 (401, then 429 on auth.docker.io/token); anonymous pulls work. An empty
+# Docker config makes every pull anonymous; a registry login still writes there.
+env:
+  DOCKER_CONFIG: /tmp/docker-config-anonymous
+
 jobs:
   template:
     runs-on: ubuntu-latest
