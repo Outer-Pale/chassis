@@ -27,6 +27,13 @@ jobs:
         run: pnpm ls -r --depth 0 eslint typescript-eslint typescript
       - name: Build
         run: pnpm build
+      - name: DIAG docker auth (temporary)
+        run: |
+          ls -la ~/.docker || true
+          jq '{auths: (.auths // {} | keys), credsStore, credHelpers}' ~/.docker/config.json || true
+          env | grep -iE 'docker|registry' | cut -d= -f1 || true
+          docker pull -q postgres:18 || true
+          DOCKER_CONFIG=$(mktemp -d) docker pull -q apache/kafka:4.4.0 || true
       - name: Test
         run: pnpm test
       - name: publint, attw and API Extractor (an unreported export fails)
