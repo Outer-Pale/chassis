@@ -55,7 +55,7 @@
   "schemaVersion": 1,
   "secrets": [],
   "service": {
-    "chassisVersion": "0.6.0",
+    "chassisVersion": "0.12.0",
     "name": "contract-fixture"
   },
   "uses": []
