@@ -12,6 +12,10 @@ status=0
 for lock in "$@"; do
   docs=$(grep -c '^---$' "$lock" || true)
   [ "$docs" -gt 0 ] || docs=1
+  # pnpm starts each document with '---'; a file that doesn't would lose its first document below.
+  if grep -q '^---$' "$lock" && [ "$(head -n1 "$lock")" != "---" ]; then
+    echo "osv-scan: FAIL $lock has documents but does not start with ---"; status=1; continue
+  fi
   for i in $(seq 1 "$docs"); do
     dir="$work/$(echo "$lock" | tr '/' '_')-$i"
     mkdir -p "$dir"
