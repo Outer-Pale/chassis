@@ -321,16 +321,19 @@ jobs:
       COPIER_VERSION: 9.19.1
       CHASSIS_VERSION: 0.6.0
       NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_PASSWORD: test-password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
+      # A step, not a service container: the runner pulls service images with the Docker Hub login
+      # that Docker Hub refuses (see DOCKER_CONFIG above); this pull is anonymous.
+      - name: Start Postgres 18
+        run: |
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD=test-password \
+            --health-cmd "pg_isready -U postgres" --health-interval 2s postgres:18
+          for _ in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' postgres)" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs postgres
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
