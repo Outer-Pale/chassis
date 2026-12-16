@@ -1,0 +1,37 @@
+name: osv
+
+# Vulnerability scan of the pnpm lockfile, document by document (skeleton review L32, 07-10). Advisories are listed in
+# the log and are not a failure; the job fails if the scanner errors or reads no packages from a document.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - pnpm-lock.yaml
+      - scripts/osv-scan
+      - .github/workflows/osv.yml
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  OSV_VERSION: v2.3.5
+  OSV_SHA256: bb30c580afe5e757d3e959f4afd08a4795ea505ef84c46962b9a738aa573b41b
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install osv-scanner, checked against its published SHA-256
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/osv-scanner" "https://github.com/google/osv-scanner/releases/download/$OSV_VERSION/osv-scanner_linux_amd64"
+          echo "$OSV_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+      - name: Scan every lockfile document
+        run: scripts/osv-scan "$RUNNER_TEMP/osv-scanner" pnpm-lock.yaml

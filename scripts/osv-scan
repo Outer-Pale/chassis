@@ -1,0 +1,36 @@
+#!/bin/bash
+# Vulnerability scan of every pnpm lockfile (skeleton review L32, 07-10). pnpm 12 writes two YAML documents into
+# pnpm-lock.yaml, and osv-scanner reads only the first (pnpm's own 17 packages), so each document is scanned on its own.
+# Known advisories are reported, not failed on: the run fails only when the scanner errors or finds no packages in a
+# document, which is how the multi-document blind spot showed. Usage: scripts/osv-scan <osv-scanner binary> <lockfile>...
+set -euo pipefail
+scanner=$1
+shift
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+status=0
+for lock in "$@"; do
+  docs=$(grep -c '^---$' "$lock" || true)
+  [ "$docs" -gt 0 ] || docs=1
+  for i in $(seq 1 "$docs"); do
+    dir="$work/$(echo "$lock" | tr '/' '_')-$i"
+    mkdir -p "$dir"
+    # Document i: the lines after the i-th '---' (or the whole file when it has none), kept with a leading '---'.
+    awk -v want="$i" -v docs="$(grep -c '^---$' "$lock" || true)" \
+      'docs == 0 { print; next } /^---$/ { n++; if (n == want) print; next } n == want' "$lock" > "$dir/pnpm-lock.yaml"
+    echo "== $lock, document $i of $docs"
+    set +e
+    "$scanner" scan source --lockfile "pnpm-lock.yaml:$dir/pnpm-lock.yaml" > "$dir/out.txt" 2>&1
+    code=$?
+    set -e
+    cat "$dir/out.txt"
+    case $code in
+      0) ;;
+      1) echo "osv-scan: advisories found in $lock document $i (reported, not failed)" ;;
+      *) echo "osv-scan: FAIL scanner exit $code on $lock document $i"; status=1 ;;
+    esac
+    grep -q 'Scanned .* found [1-9][0-9]* package' "$dir/out.txt" \
+      || { echo "osv-scan: FAIL no packages read from $lock document $i"; status=1; }
+  done
+done
+exit "$status"
