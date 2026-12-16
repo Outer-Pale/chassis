@@ -27,13 +27,13 @@ jobs:
         run: pnpm ls -r --depth 0 eslint typescript-eslint typescript
       - name: Build
         run: pnpm build
-      - name: DIAG docker auth (temporary)
+      # The runner image ships a Docker Hub login in ~/.docker/config.json. Since 16 Dec 2026
+      # Docker Hub refuses it (401, then 429 on the token endpoint), while anonymous pulls work,
+      # so the test containers pull with an empty Docker config.
+      - name: Pull test images anonymously
         run: |
-          ls -la ~/.docker || true
-          jq '{auths: (.auths // {} | keys), credsStore, credHelpers}' ~/.docker/config.json || true
-          env | grep -iE 'docker|registry' | cut -d= -f1 || true
-          docker pull -q postgres:18 || true
-          DOCKER_CONFIG=$(mktemp -d) docker pull -q apache/kafka:4.4.0 || true
+          mkdir -p "$RUNNER_TEMP/docker-anon"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-anon" >> "$GITHUB_ENV"
       - name: Test
         run: pnpm test
       - name: publint, attw and API Extractor (an unreported export fails)
