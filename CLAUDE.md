@@ -32,5 +32,5 @@ Node 26 (`.node-version`) and pnpm via corepack. Run from the repo root.
 
 # Gotchas
 
-- CI refuses the retired name `augur` anywhere under `packages/`, and `@setpiece/permissions-contract` anywhere in the repo.
+- CI refuses the retired name `augur` anywhere under `packages/`, and the permissions contract's old `@setpiece` package name anywhere in the repo: it is `@outer-pale/permissions-contract`.
 - `template-check.yml` pins `CHASSIS_VERSION` in two jobs; bump both when the template needs a newer package.
