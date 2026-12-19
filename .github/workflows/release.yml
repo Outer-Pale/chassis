@@ -375,6 +375,11 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"
+      # The attestation push (@sigstore/oci) reads only ~/.docker/config.json and ignores
+      # DOCKER_CONFIG, so it gets the ghcr login there for this one step.
+      - name: Give the attestation push the ghcr login
+        if: inputs.publish
+        run: install -D -m 600 "$DOCKER_CONFIG/config.json" "$HOME/.docker/config.json"
       - name: Attest build provenance
         if: inputs.publish
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -382,6 +387,9 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+      - name: Remove the ghcr login from ~/.docker
+        if: always() && inputs.publish
+        run: rm -f "$HOME/.docker/config.json"
       - name: Report the digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}

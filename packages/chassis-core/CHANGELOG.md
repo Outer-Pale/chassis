@@ -1,5 +1,11 @@
 # @outer-pale/chassis-core
 
+## 0.12.2
+
+### Patch Changes
+
+- No package code changes. The reusable `release.yml` gives the attestation push the ghcr login in `~/.docker/config.json`, which `actions/attest-build-provenance` reads instead of `DOCKER_CONFIG`; since 0.12.1 every published release image failed at that step. Services that call `release.yml` move to `@v0.12.2`.
+
 ## 0.12.1
 
 ### Patch Changes
