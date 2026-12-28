@@ -1,5 +1,23 @@
 # @outer-pale/chassis-authz
 
+## 0.13.0
+
+### Minor Changes
+
+- `authz()` takes two new optional settings, for a service that sets a relation the platform's base module defines (Setpiece's `docs/designs/org-admin.md`):
+  
+  - `types` names the OpenFGA type of an aggregate that is not `<service>_<aggregate>`: `types: { organisation: "tenant" }` makes `trx.grant`, `authz.revoke` and `authz.requireStored` on it use `tenant:<row id>`. `objectType` takes the same map as an optional third argument.
+  - `baseSource` is the text of the platform's `fga/base.fga`: a declared relation may come from it, such as `tenant#admin`. A relation in neither module still stops start-up.
+  
+  The service template's copy of `base.fga` gains `tenant#admin`, so it must be used with a platform whose `fga/base.fga` has it.
+
+### Patch Changes
+
+- @outer-pale/chassis-core@0.13.0
+  - @outer-pale/chassis-db@0.13.0
+  - @outer-pale/chassis-events@0.13.0
+  - @outer-pale/chassis-http@0.13.0
+
 ## 0.12.2
 
 ### Patch Changes

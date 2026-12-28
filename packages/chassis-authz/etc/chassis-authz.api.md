@@ -16,6 +16,9 @@ import type { TxExtension } from '@outer-pale/chassis-db';
 import Type from 'typebox';
 
 // @public
+export type AggregateTypes = Readonly<Record<string, string>>;
+
+// @public
 export interface Authz extends Checks {
     // (undocumented)
     readonly declaration: AuthzInput;
@@ -40,6 +43,7 @@ export interface AuthzEventsOptions {
 
 // @public (undocumented)
 export interface AuthzOptions {
+    readonly baseSource?: string;
     readonly key: string;
     readonly logger?: GrantLogger;
     readonly model: string;
@@ -54,6 +58,7 @@ export interface AuthzOptions {
     readonly serviceDir?: string;
     readonly settings: AuthzSettingsType;
     readonly tokens?: ServiceTokens;
+    readonly types?: AggregateTypes;
 }
 
 // @public
@@ -128,7 +133,7 @@ export interface ObjectRef {
 }
 
 // @public
-export function objectType(service: string, aggregate: string): string;
+export function objectType(service: string, aggregate: string, types?: AggregateTypes): string;
 
 // @public
 export const OPENFGA_KEY_SECRET = "openfga-key";

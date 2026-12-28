@@ -26,17 +26,20 @@ export function readModuleRelations(source: string): ModuleRelation[] {
   return found;
 }
 
-/** The problems between a module and the declared relations: each one a line, empty when they agree. */
-export function compareModule(module: readonly ModuleRelation[], declared: readonly ModuleRelation[]): string[] {
+/**
+ * The problems between a module and the declared relations: each one a line, empty when they agree. A declared relation
+ * may come from the base module instead; the base's other relations need no declaration.
+ */
+export function compareModule(module: readonly ModuleRelation[], declared: readonly ModuleRelation[], base: readonly ModuleRelation[]): string[] {
   const key = (r: ModuleRelation): string => `${r.type}#${r.relation}`;
-  const inModule = new Set(module.map(key));
+  const defined = new Set([...module, ...base].map(key));
   const inDeclared = new Set(declared.map(key));
   const problems: string[] = [];
   for (const r of module) {
     if (!inDeclared.has(key(r))) problems.push(`the model defines ${key(r)}, which is not declared with its sensitivity`);
   }
   for (const r of declared) {
-    if (!inModule.has(key(r))) problems.push(`${key(r)} is declared but the model does not define it`);
+    if (!defined.has(key(r))) problems.push(`${key(r)} is declared but the model does not define it`);
   }
   return problems;
 }

@@ -144,6 +144,17 @@ describe("check: rules", () => {
     expect(message).toMatch(/3 problem\(s\)/);
   });
 
+  it("base-relation-startup: a declared relation may come from the base module, and one in neither module is still refused", () => {
+    const base = { service: "sample", outbound: {} as never, settings: { url: "http://x", storeId: STORE, modelId: MODEL }, key: KEY, model: "src/authz/model.fga", modelSource: MODULE };
+    const baseSource = "module base\ntype tenant\n  relations\n    define member: [user]\n    define admin: [user]\n";
+    const admin = { type: "tenant", relation: "admin", sensitive: true };
+    // The base also defines tenant#member: a service declares only the base relations it uses.
+    expect(() => authz({ ...base, relations: [...RELATIONS, admin], baseSource })).not.toThrow();
+    expect(() => authz({ ...base, relations: [...RELATIONS, admin] })).toThrow(/tenant#admin is declared but the model does not define it/);
+    expect(() => authz({ ...base, relations: [...RELATIONS, { ...admin, relation: "admn" }], baseSource })).toThrow(/tenant#admn is declared but the model does not define it/);
+    expect(() => authz({ ...base, relations: RELATIONS.slice(0, 1), baseSource })).toThrow(/sample_example#can_delete, which is not declared/);
+  });
+
   it("undeclared-relation-call: can with an undeclared pair throws", async () => {
     const r = await make();
     await expect(r.authz.can(request(), "can_share", obj("1"))).rejects.toThrow(/not declared/);
