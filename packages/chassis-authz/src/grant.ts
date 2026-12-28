@@ -71,7 +71,8 @@ export type AggregateTypes = Readonly<Record<string, string>>;
 
 /** The OpenFGA type of the service's aggregate: the one `types` names, else `<service>_<aggregate>` in underscore form (D-20). */
 export function objectType(service: string, aggregate: string, types?: AggregateTypes): string {
-  return types?.[aggregate] ?? `${service.replaceAll("-", "_")}_${aggregate.replaceAll("-", "_")}`;
+  const named = types !== undefined && Object.hasOwn(types, aggregate) ? types[aggregate] : undefined;
+  return named ?? `${service.replaceAll("-", "_")}_${aggregate.replaceAll("-", "_")}`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
