@@ -5,6 +5,7 @@ import type { Aggregate, Db, TxState } from "@outer-pale/chassis-db";
 import { envelopeFromContext } from "@outer-pale/chassis-events";
 import { IDEMPOTENCY_KEY_PATTERN, INTERNAL_TOKEN_HEADER, ProblemException, ifMatch, problem } from "@outer-pale/chassis-http";
 import { objectType } from "./grant.js";
+import type { AggregateTypes } from "./grant.js";
 
 /** Where `authz.revoke` records the revokes a request has sent, for the commit-time check. */
 export const PENDING_REVOKES = Symbol.for("chassis.authz.revokes");
@@ -129,6 +130,7 @@ function answerProblem(status: number, raw: Buffer): ProblemException {
 
 export interface RevokeDeps {
   readonly service: string;
+  readonly types?: AggregateTypes;
   /** Every relation the service declared, as `type#relation`. */
   readonly declared: ReadonlySet<string>;
   readonly outbound: Outbound;
@@ -154,7 +156,7 @@ export type Revoke = (request: object, target: RevokeTarget, options: RevokeOpti
 export function createRevoke(deps: RevokeDeps): Revoke {
   const now = deps.now ?? Date.now;
   return async (request, target, options) => {
-    const type = objectType(deps.service, target.aggregate.type);
+    const type = objectType(deps.service, target.aggregate.type, deps.types);
     if (!deps.declared.has(`${type}#${options.relation}`)) {
       throw new Error(`authz.revoke: relation "${options.relation}" on type "${type}" is not declared in authz({ relations })`);
     }

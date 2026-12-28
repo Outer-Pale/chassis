@@ -7,6 +7,7 @@ type app
 type tenant
   relations
     define member: [user]
+    define admin: [user]
 
 type floor
   relations

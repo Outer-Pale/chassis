@@ -5,7 +5,7 @@ import type { Db, TxExtension } from "@outer-pale/chassis-db";
 import type { CommandTarget } from "@outer-pale/chassis-events";
 import { refusalAuditType } from "./audit-type.js";
 import type { RefusalAuditType } from "./audit-type.js";
-import type { GrantTrxExtras } from "./grant.js";
+import type { AggregateTypes, GrantTrxExtras } from "./grant.js";
 import { createChecks } from "./check.js";
 import type { Checks } from "./check.js";
 import { PERMISSIONS_SCHEMAS_DIR, grantExtension } from "./grant.js";
@@ -29,7 +29,7 @@ export interface AuthzOptions {
   readonly settings: AuthzSettingsType;
   /** The OpenFGA preshared key, read from its secret file by the service. Never logged. */
   readonly key: string;
-  /** Every relation this service checks, with its sensitivity. Must match the model module exactly. */
+  /** Every relation this service checks or grants, with its sensitivity: all the model module defines, and any it uses from `baseSource`. */
   readonly relations: AuthzInput["relations"];
   /** The model module's path relative to the service directory, as written to the declarations (for example `src/authz/model.fga`). */
   readonly model: string;
@@ -37,6 +37,14 @@ export interface AuthzOptions {
   readonly serviceDir?: string;
   /** The module's text, when the image does not carry the file. Takes the place of reading `model`. */
   readonly modelSource?: string;
+  /** The text of the platform's base module (`fga/base.fga`). Needed only to declare a relation it defines, such as `tenant#admin`. */
+  readonly baseSource?: string;
+  /**
+   * OpenFGA types by aggregate type, for an aggregate that is not `<service>_<aggregate>`: `{ organisation: "tenant" }`
+   * makes grants, revokes and `requireStored` on it use `tenant:<row id>`. `permissions` still refuses a type the
+   * platform index does not give to this service.
+   */
+  readonly types?: AggregateTypes;
   /** Service-context tokens for `permissions` (chassis-core `serviceTokens`): the direct `POST /v1/grants`. Needed by `trx.grant`. */
   readonly tokens?: ServiceTokens;
   /** Where a failed direct grant is logged. Defaults to a chassis logger for `service`. */
@@ -84,7 +92,8 @@ export interface Authz extends Checks {
 
 /**
  * Registers a service's permission checks. Fails at start-up, listing every problem, when the service's model module
- * defines a relation that is not declared (with its sensitivity) or a declared relation is missing from the module (D-10).
+ * defines a relation that is not declared (with its sensitivity) or a declared relation is in neither the module nor
+ * `baseSource` (D-10).
  * Checks go to OpenFGA through the outbound client's `openfga` target, so the breaker applies, and fail closed (D-12).
  */
 export function authz(options: AuthzOptions): Authz {
@@ -92,6 +101,7 @@ export function authz(options: AuthzOptions): Authz {
   const problems = compareModule(
     readModuleRelations(source),
     options.relations.map((r) => ({ type: r.type, relation: r.relation })),
+    readModuleRelations(options.baseSource ?? ""),
   );
   if (problems.length > 0) {
     throw new Error(`${options.service}: authz() found ${problems.length} problem(s) with the model module:\n- ${problems.join("\n- ")}`);
@@ -116,6 +126,7 @@ export function authz(options: AuthzOptions): Authz {
   const declared = new Set(options.relations.map((r) => `${r.type}#${r.relation}`));
   const grants = grantExtension({
     service: options.service,
+    types: options.types,
     declared,
     outbound: options.outbound,
     tokens: options.tokens,
@@ -124,6 +135,7 @@ export function authz(options: AuthzOptions): Authz {
   });
   const revoke = createRevoke({
     service: options.service,
+    types: options.types,
     declared,
     outbound: options.outbound,
     tokens: options.tokens,
@@ -135,6 +147,7 @@ export function authz(options: AuthzOptions): Authz {
   });
   const requireStored = createRequireStored({
     service: options.service,
+    types: options.types,
     declared,
     versions: () => {
       if (db === undefined) throw new Error(`${options.service}: authz.requireStored was called before authz.useDb(db)`);

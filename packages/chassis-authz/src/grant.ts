@@ -66,9 +66,12 @@ export interface GrantLogger {
   warn(fields: Record<string, unknown>, message: string): void;
 }
 
-/** `<service>_<aggregate>` in underscore form: the OpenFGA type of the service's aggregate (D-20). */
-export function objectType(service: string, aggregate: string): string {
-  return `${service.replaceAll("-", "_")}_${aggregate.replaceAll("-", "_")}`;
+/** OpenFGA types by aggregate type, for the aggregates whose type is not `<service>_<aggregate>`. */
+export type AggregateTypes = Readonly<Record<string, string>>;
+
+/** The OpenFGA type of the service's aggregate: the one `types` names, else `<service>_<aggregate>` in underscore form (D-20). */
+export function objectType(service: string, aggregate: string, types?: AggregateTypes): string {
+  return types?.[aggregate] ?? `${service.replaceAll("-", "_")}_${aggregate.replaceAll("-", "_")}`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -146,6 +149,7 @@ export async function directGrant(deps: DirectGrantDeps, ctx: object, body: Gran
 
 export interface GrantExtensionOptions {
   readonly service: string;
+  readonly types?: AggregateTypes;
   /** Every relation the service declared, as `type#relation`. A grant on any other is a programming error. */
   readonly declared: ReadonlySet<string>;
   readonly outbound: Outbound;
@@ -167,7 +171,7 @@ export function grantExtension(options: GrantExtensionOptions): TxExtension {
         const entry = state.resultOf(result);
         if (entry === undefined) throw new NotAResultOfThisTransactionError();
         if (entry.op === "delete") throw new Error(`trx.grant: ${entry.aggregate} ${entry.id} was deleted in this transaction`);
-        const type = objectType(options.service, entry.aggregate);
+        const type = objectType(options.service, entry.aggregate, options.types);
         if (!options.declared.has(`${type}#${grantOptions.relation}`)) {
           throw new Error(`trx.grant: relation "${grantOptions.relation}" on type "${type}" is not declared in authz({ relations })`);
         }

@@ -1,6 +1,7 @@
 import { ProblemException, problem } from "@outer-pale/chassis-http";
 import type { Checks } from "./check.js";
 import { objectType } from "./grant.js";
+import type { AggregateTypes } from "./grant.js";
 import { MARGIN_MS, remainingMs } from "./revoke.js";
 import type { RevokeTarget, VersionReader } from "./revoke.js";
 
@@ -9,6 +10,7 @@ export type RequireStored = (request: object, relation: string, target: RevokeTa
 
 export interface RequireStoredDeps {
   readonly service: string;
+  readonly types?: AggregateTypes;
   /** Every relation the service declared, as `type#relation`. */
   readonly declared: ReadonlySet<string>;
   /** Returns the reader, or throws when it cannot (no database bound yet). */
@@ -28,7 +30,7 @@ export interface RequireStoredDeps {
 export function createRequireStored(deps: RequireStoredDeps): RequireStored {
   const now = deps.now ?? Date.now;
   return async (request, relation, target) => {
-    const type = objectType(deps.service, target.aggregate.type);
+    const type = objectType(deps.service, target.aggregate.type, deps.types);
     if (!deps.declared.has(`${type}#${relation}`)) {
       throw new Error(`authz.requireStored: relation "${relation}" on type "${type}" is not declared in authz({ relations })`);
     }

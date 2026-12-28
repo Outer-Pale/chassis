@@ -1,5 +1,11 @@
 # @outer-pale/chassis-db
 
+## 0.13.0
+
+### Patch Changes
+
+- @outer-pale/chassis-core@0.13.0
+
 ## 0.12.2
 
 ### Patch Changes
